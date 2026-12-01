@@ -301,44 +301,56 @@ app.post('/api/spoilage', async (req, res) => {
 
   res.json(batch);
 });
-
 app.post('/api/orders', async (req, res) => {
-  const { customerName, items, address, lat, lng } = req.body;
-  let totalAmount = 0;
-  const verifiedItems = [];
+  try {
+    const { customerName, items, address, lat, lng } = req.body || {};
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'items must be a non-empty array' });
+    }
 
-  for (const item of items) {
-    const corn = await CornType.findById(item.cornTypeId);
-    const subtotal = corn.currentPrice * item.qty;
-    totalAmount += subtotal;
-    verifiedItems.push({
-      cornTypeId: corn._id,
-      name: corn.name,
-      qty: item.qty,
-      price: corn.currentPrice,
-      subtotal
+    let totalAmount = 0;
+    const verifiedItems = [];
+
+    for (const item of items) {
+      const corn = await CornType.findById(item.cornTypeId);
+      if (!corn) {
+        return res.status(404).json({ error: 'Corn type not found' });
+      }
+      const qty = Number(item.qty) || 0;
+      const subtotal = corn.currentPrice * qty;
+      totalAmount += subtotal;
+      verifiedItems.push({
+        cornTypeId: corn._id,
+        name: corn.name,
+        qty,
+        price: corn.currentPrice,
+        subtotal
+      });
+    }
+
+    const orderCount = await Order.countDocuments();
+    const orderId = `ORD-${1001 + orderCount}`;
+    const receiptNumber = `RCPT-${Date.now().toString().slice(-6)}`;
+
+    const newOrder = await Order.create({
+      orderId,
+      receiptNumber,
+      customerName,
+      items: verifiedItems,
+      totalAmount,
+      address,
+      lat,
+      lng,
+      status: 'Pending',
+      paymentStatus: 'Unpaid'
     });
+
+    await syncSalesReports();
+    res.json(newOrder);
+  } catch (err) {
+    console.error('Error creating order:', err);
+    res.status(400).json({ error: err.message || 'Invalid order payload' });
   }
-
-  const orderCount = await Order.countDocuments();
-  const orderId = `ORD-${1001 + orderCount}`;
-  const receiptNumber = `RCPT-${Date.now().toString().slice(-6)}`;
-
-  const newOrder = await Order.create({
-    orderId,
-    receiptNumber,
-    customerName,
-    items: verifiedItems,
-    totalAmount,
-    address,
-    lat,
-    lng,
-    status: 'Pending',
-    paymentStatus: 'Unpaid'
-  });
-
-  await syncSalesReports();
-  res.json(newOrder);
 });
 
 app.put('/api/orders/:id/status', async (req, res) => {
