@@ -18,10 +18,6 @@ mongoose.connect(MONGO_URI)
   })
   .catch(err => console.error('MongoDB Connection Error:', err));
 
-// ==========================================
-// 1. SCHEMAS & USER-CREATED INDEXES
-// ==========================================
-
 const userSchema = new mongoose.Schema({
   name: String,
   username: { type: String, unique: true },
@@ -52,7 +48,6 @@ const batchSchema = new mongoose.Schema({
   harvestDate: { type: Date, default: Date.now }
 });
 
-// INDEX 1: Compound index for FIFO inventory allocation & stock filtering
 batchSchema.index({ cornName: 1, sellableQty: 1, harvestDate: 1 });
 
 const spoilageReasonSchema = new mongoose.Schema({
@@ -68,7 +63,6 @@ const spoilageLogSchema = new mongoose.Schema({
   loggedAt: { type: Date, default: Date.now }
 });
 
-// INDEX 2: Compound index for spoilage reporting & recent log sorting
 spoilageLogSchema.index({ cornName: 1, reason: 1, loggedAt: -1 });
 
 const orderSchema = new mongoose.Schema({
@@ -93,7 +87,6 @@ const orderSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 });
 
-// INDEX 3: Compound index for filtering orders by status and sorting chronologically
 orderSchema.index({ status: 1, createdAt: -1 });
 
 const salesReportSchema = new mongoose.Schema({
@@ -107,7 +100,6 @@ const salesReportSchema = new mongoose.Schema({
   generatedAt: { type: Date, default: Date.now }
 });
 
-// INDEX 4: Compound unique index for upserting daily/monthly summary buckets
 salesReportSchema.index({ periodType: 1, periodKey: 1 }, { unique: true });
 
 const User = mongoose.model('User', userSchema);
@@ -118,11 +110,7 @@ const SpoilageLog = mongoose.model('SpoilageLog', spoilageLogSchema);
 const Order = mongoose.model('Order', orderSchema);
 const SalesReport = mongoose.model('SalesReport', salesReportSchema);
 
-// ==========================================
-// 2. AGGREGATION PIPELINE 1: SALES REPORTING
-// ==========================================
 async function syncSalesReports() {
-  // Pipeline 1A: Daily Sales Aggregation
   const dailyAgg = await Order.aggregate([
     {
       $addFields: {
@@ -151,7 +139,6 @@ async function syncSalesReports() {
     { $sort: { _id: -1 } }
   ]);
 
-  // Pipeline 1B: Monthly Sales Aggregation
   const monthlyAgg = await Order.aggregate([
     {
       $addFields: {
@@ -254,10 +241,6 @@ async function seedInitialData() {
   await syncSalesReports();
 }
 
-// ==========================================
-// 3. AUTH & CONSOLIDATED READ ENDPOINTS
-// ==========================================
-
 app.post('/api/login', async (req, res) => {
   const { username, password, role } = req.body;
   let user = await User.findOne({ username, password, role }).select('_id name role');
@@ -269,7 +252,6 @@ app.post('/api/login', async (req, res) => {
 });
 
 app.get('/api/state', async (req, res) => {
-  // Queries utilizing filtering, projection (.select), sorting (.sort), and limiting (.limit)
   const cornTypes = await CornType.find().select('name unit currentPrice img priceHistory');
   const batches = await HarvestBatch.find()
     .select('batchCode cornTypeId cornName initialQty sellableQty spoiledQty spoilagePercentage harvestDate')
@@ -287,7 +269,6 @@ app.get('/api/state', async (req, res) => {
 
   const salesReports = await syncSalesReports();
 
-  // AGGREGATION PIPELINE 2: Total Sellable & Spoiled Stock per Corn Variety
   const stockAggregation = await HarvestBatch.aggregate([
     { $match: { sellableQty: { $gt: 0 } } },
     {
@@ -315,11 +296,6 @@ app.get('/api/reports/sales', async (req, res) => {
   res.json(reports);
 });
 
-// ==========================================
-// 4. AGGREGATION PIPELINE 3 & DEDICATED QUERIES
-// ==========================================
-
-// Pipeline 3: Spoilage Analysis by Variety and Reason
 app.get('/api/reports/spoilage', async (req, res) => {
   const spoilageSummary = await SpoilageLog.aggregate([
     {
@@ -345,33 +321,27 @@ app.get('/api/reports/spoilage', async (req, res) => {
   res.json(spoilageSummary);
 });
 
-// Dedicated endpoint showcasing 5 distinct queries with Filter + Projection + Sort + Limit
 app.get('/api/analytics/queries', async (req, res) => {
-  // Query 1: Top 5 highest-value completed orders
   const topCompletedOrders = await Order.find({ status: 'Completed' })
     .select('orderId customerName totalAmount createdAt')
     .sort({ totalAmount: -1 })
     .limit(5);
 
-  // Query 2: Active pending/in-transit dispatches (excluding cancelled/completed)
   const activeDispatches = await Order.find({ status: { $in: ['Pending', 'Processing', 'In Transit'] } })
     .select('orderId customerName address status totalAmount createdAt')
     .sort({ createdAt: 1 })
     .limit(10);
 
-  // Query 3: Low-stock batches (< 100 kg sellable) ordered oldest-first (FIFO priority)
   const lowStockBatches = await HarvestBatch.find({ sellableQty: { $gt: 0, $lt: 100 } })
     .select('batchCode cornName sellableQty harvestDate')
     .sort({ harvestDate: 1 })
     .limit(5);
 
-  // Query 4: High-spoilage batches (> 5% spoilage rate)
   const highSpoilageBatches = await HarvestBatch.find({ spoilagePercentage: { $gt: 5 } })
     .select('batchCode cornName initialQty spoiledQty spoilagePercentage')
     .sort({ spoilagePercentage: -1 })
     .limit(5);
 
-  // Query 5: Recent cancelled orders with customer feedback
   const recentCancellations = await Order.find({ status: 'Cancelled' })
     .select('orderId customerName cancelReason totalAmount createdAt')
     .sort({ createdAt: -1 })
@@ -386,7 +356,6 @@ app.get('/api/analytics/queries', async (req, res) => {
   });
 });
 
-// Index performance proof endpoint (.explain("executionStats"))
 app.get('/api/debug/index-stats', async (req, res) => {
   const orderQueryPlan = await Order.find({ status: 'Completed' })
     .sort({ createdAt: -1 })
@@ -407,10 +376,6 @@ app.get('/api/debug/index-stats', async (req, res) => {
     }
   });
 });
-
-// ==========================================
-// 5. CATALOG, BATCHES & MULTI-DOC TRANSACTIONS
-// ==========================================
 
 app.post('/api/corn-types', async (req, res) => {
   try {
@@ -461,8 +426,6 @@ app.post('/api/spoilage-reasons', async (req, res) => {
   }
 });
 
-// MULTI-DOCUMENT TRANSACTION 1: Atomic Spoilage Update + SpoilageLog Insert
-// Demonstrates automatic rollback if lossQty exceeds stock or log creation fails
 app.post('/api/spoilage', async (req, res) => {
   const session = await mongoose.startSession();
   try {
@@ -477,13 +440,11 @@ app.post('/api/spoilage', async (req, res) => {
         throw new Error('Invalid batch or spoilage exceeds sellable stock');
       }
 
-      // Operation 1: Update HarvestBatch inventory & spoilage percentage
       batch.sellableQty -= lossQty;
       batch.spoiledQty += lossQty;
       batch.spoilagePercentage = Number(((batch.spoiledQty / batch.initialQty) * 100).toFixed(2));
       await batch.save({ session });
 
-      // Operation 2: Insert audit record into SpoilageLog (triggers rollback if reason missing)
       if (!reason) {
         throw new Error('Spoilage reason is required; rolling back batch deduction');
       }
@@ -558,7 +519,6 @@ app.post('/api/orders', async (req, res) => {
   }
 });
 
-// MULTI-DOCUMENT TRANSACTION 2: Atomic Order Status Update + FIFO Batch Stock Deduction/Restock
 app.put('/api/orders/:id/status', async (req, res) => {
   const session = await mongoose.startSession();
   try {
