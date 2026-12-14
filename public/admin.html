@@ -204,6 +204,41 @@
         </table>
       </div>
     </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="bg-white rounded-2xl border p-6 shadow-sm">
+        <h3 class="text-lg font-bold mb-1 text-slate-900">Create Staff / Admin Account</h3>
+        <p class="text-xs text-slate-500 mb-4">Only Admins can create internal Staff or Admin accounts</p>
+        <form onsubmit="createInternalAccount(event)" class="space-y-3">
+          <input type="text" id="staff-name" placeholder="Full Name" required class="w-full border rounded-xl p-2.5 text-sm">
+          <input type="tel" id="staff-contact" placeholder="Contact Number (e.g. 09171234567)" required class="w-full border rounded-xl p-2.5 text-sm">
+          <select id="staff-role" class="w-full border rounded-xl p-2.5 text-sm bg-slate-50 font-semibold">
+            <option value="Staff">Staff (Delivery & Warehouse)</option>
+            <option value="Admin">Admin (Manager / Owner)</option>
+          </select>
+          <input type="text" id="staff-username" placeholder="Username" required class="w-full border rounded-xl p-2.5 text-sm">
+          <input type="password" id="staff-password" placeholder="Password" required class="w-full border rounded-xl p-2.5 text-sm">
+          <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 rounded-xl text-sm">Create Internal Account</button>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-2xl border p-6 shadow-sm lg:col-span-2">
+        <h3 class="text-lg font-bold mb-4 text-slate-900">Registered Staff & Admin Accounts</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 text-slate-500 border-b">
+              <tr>
+                <th class="p-3">Name</th>
+                <th class="p-3">Username</th>
+                <th class="p-3">Contact #</th>
+                <th class="p-3">Role</th>
+              </tr>
+            </thead>
+            <tbody id="internal-users-table"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </main>
 
   <div id="sales-report-modal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
@@ -343,6 +378,41 @@
           </td>
         </tr>
       `).join('');
+
+      const internalUsers = data.internalUsers || [];
+      document.getElementById('internal-users-table').innerHTML = internalUsers.map(u => `
+        <tr class="border-b">
+          <td class="p-3 font-bold">${u.name}</td>
+          <td class="p-3 text-slate-600"><code>${u.username}</code></td>
+          <td class="p-3 text-slate-600">${u.contactNumber || 'N/A'}</td>
+          <td class="p-3"><span class="px-2.5 py-1 text-xs font-semibold rounded-full ${u.role === 'Admin' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}">${u.role}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    async function createInternalAccount(e) {
+      e.preventDefault();
+      const payload = {
+        creatorRole: user.actualRole || user.role,
+        name: document.getElementById('staff-name').value,
+        contactNumber: document.getElementById('staff-contact').value,
+        role: document.getElementById('staff-role').value,
+        username: document.getElementById('staff-username').value,
+        password: document.getElementById('staff-password').value
+      };
+
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'Could not create account');
+
+      e.target.reset();
+      refreshDashboard();
+      CountingCornApp.showToast(`Created ${data.role} account for ${data.name}!`);
     }
 
     function switchReportTab(tab) {
