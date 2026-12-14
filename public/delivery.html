@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Counting Corn - Delivery Dispatch Portal</title>
+  <title>Counting Corn - Staff & Delivery Dispatch</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -15,111 +15,154 @@
   <header class="bg-amber-600 text-white shadow-md sticky top-0 z-40">
     <div class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center">
       <div class="flex items-center space-x-3">
-        <div class="bg-amber-500 p-2 rounded-lg text-amber-950 font-bold shadow-sm">
-          <i data-lucide="truck" class="w-6 h-6 inline-block"></i>
-        </div>
+        <div class="bg-amber-500 p-2 rounded-lg text-amber-950 font-bold"><i data-lucide="truck" class="w-6 h-6"></i></div>
         <div>
-          <h1 class="font-bold text-xl leading-tight">Counting Corn</h1>
-          <p class="text-xs text-amber-100">Sales & Delivery Dispatch Staff</p>
+          <h1 class="font-bold text-xl">Counting Corn</h1>
+          <p id="user-role-badge" class="text-xs text-amber-100">Role: Staff</p>
         </div>
       </div>
-
-      <button onclick="CountingCornApp.logout()" title="Logout" class="bg-amber-800 hover:bg-amber-900 text-amber-100 px-3.5 py-2 rounded-xl transition text-xs font-semibold flex items-center gap-1">
-        <i data-lucide="log-out" class="w-4 h-4"></i>
-        <span class="hidden sm:inline">Logout</span>
-      </button>
+      <div class="flex items-center gap-2">
+        <a id="admin-link-btn" href="admin.html" class="hidden bg-amber-700 hover:bg-amber-800 text-white px-3 py-2 rounded-xl text-xs font-semibold">Admin Dashboard</a>
+        <button onclick="CountingCornApp.logout()" class="bg-amber-800 hover:bg-amber-900 text-amber-100 px-3 py-2 rounded-xl text-xs font-semibold">Logout</button>
+      </div>
     </div>
   </header>
 
   <main class="max-w-7xl mx-auto px-4 py-6 flex-grow w-full space-y-6">
-    <div class="border-b pb-4">
-      <h2 class="text-2xl font-bold text-slate-900">Delivery Dispatch Center</h2>
-      <p class="text-slate-500 text-sm">Select pending dispatches, navigate using maps, and confirm cash collections.</p>
+    <div>
+      <h2 class="text-2xl font-bold text-slate-900">Delivery Dispatch & Route Map</h2>
+      <p class="text-xs text-slate-500 mt-1">Showing only Admin-confirmed orders ready for dispatch</p>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm lg:col-span-1 space-y-4">
-        <h3 class="text-lg font-bold">Pending Dispatches</h3>
-        <div id="dispatch-list" class="space-y-3 max-h-[500px] overflow-y-auto"></div>
+      <div class="bg-white rounded-2xl border p-5 shadow-sm lg:col-span-2">
+        <div class="flex justify-between items-center mb-3">
+          <h3 class="font-bold text-base">Customer Drop-off Map</h3>
+          <span id="selected-order-label" class="text-xs font-semibold text-amber-700 bg-amber-50 px-3 py-1 rounded-full">Select an order to view pin</span>
+        </div>
+        <div id="driver-map" class="border border-slate-300" style="height: 380px;"></div>
       </div>
 
-      <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm lg:col-span-2 space-y-4">
-        <h3 class="text-lg font-bold">Delivery Mapping (OpenStreetMap)</h3>
-        <div id="dispatch-map"></div>
-
-        <div id="dispatch-details" class="p-4 bg-slate-50 rounded-xl border border-slate-200 hidden">
-          <h4 class="font-bold text-slate-900 text-base" id="disp-order-id">Select an order</h4>
-          <p class="text-sm text-slate-600 mt-1" id="disp-address">Click an order on the left list to view route marker</p>
-          <div class="mt-4 flex flex-wrap gap-3">
-            <button onclick="updateDeliveryStatus('In Transit')" class="bg-blue-600 hover:bg-blue-700 text-white text-xs px-4 py-2.5 rounded-xl font-semibold transition shadow-sm">Mark In Transit</button>
-            <button onclick="updateDeliveryStatus('Completed')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-4 py-2.5 rounded-xl font-semibold transition shadow-sm">Mark Delivered & Paid</button>
-          </div>
-        </div>
+      <div class="bg-white rounded-2xl border p-5 shadow-sm space-y-4">
+        <h3 class="font-bold text-base border-b pb-2">Confirmed Deliveries</h3>
+        <div id="delivery-orders-list" class="space-y-3 max-h-[420px] overflow-y-auto"></div>
       </div>
     </div>
   </main>
 
-  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center space-x-3">
-    <i data-lucide="bell" class="w-5 h-5 text-amber-400"></i>
+  <div id="driver-receipt-modal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4 font-mono text-sm">
+      <div class="text-center border-b pb-3">
+        <h3 class="font-bold text-lg">COUNTING CORN</h3>
+        <p class="text-xs text-slate-500">Official Delivery Receipt</p>
+      </div>
+      <div id="driver-receipt-content" class="space-y-2 text-xs"></div>
+      <button onclick="document.getElementById('driver-receipt-modal').classList.add('hidden')" class="w-full bg-slate-900 text-white py-2.5 rounded-xl font-sans font-semibold">Close Receipt</button>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl">
     <span id="toast-msg">Notification</span>
   </div>
 
   <script src="app.js"></script>
   <script>
     const user = CountingCornApp.requireAuth(['Staff', 'Admin']);
-    let dispatchMap, dispatchMarker;
-    let ordersCache = [];
-    let selectedOrder = null;
+    document.getElementById('user-role-badge').innerText = `Logged in as: ${user.name} (${user.role})`;
+    if (user.actualRole === 'Admin') {
+      document.getElementById('admin-link-btn').classList.remove('hidden');
+    }
 
-    document.addEventListener('DOMContentLoaded', async () => {
+    let driverMap, dropoffMarker;
+    let ordersList = [];
+
+    document.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();
-      dispatchMap = L.map('dispatch-map').setView([8.4772, 124.6459], 13);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors'
-      }).addTo(dispatchMap);
-      await renderDispatchList();
+        attribution: '&copy; OpenStreetMap'
+      });
+      const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        attribution: '&copy; Esri'
+      });
+
+      driverMap = L.map('driver-map', {
+        center: [8.4772, 124.6459],
+        zoom: 13,
+        layers: [streetLayer]
+      });
+      L.control.layers({ 'Street': streetLayer, 'Satellite': satelliteLayer }).addTo(driverMap);
+      dropoffMarker = L.marker([8.4772, 124.6459]).addTo(driverMap);
+      loadDeliveries();
     });
 
-    async function renderDispatchList() {
+    async function loadDeliveries() {
       const data = await CountingCornApp.fetchState();
-      ordersCache = data.orders;
-      document.getElementById('dispatch-list').innerHTML = ordersCache.map(o => `
-        <div onclick="selectDispatchOrder('${o._id}')" class="p-3.5 rounded-xl border hover:border-amber-500 cursor-pointer bg-slate-50">
-          <div class="flex justify-between items-center">
-            <span class="font-bold">${o.orderId}</span>
-            <span class="text-xs px-2.5 py-0.5 font-semibold rounded-full ${CountingCornApp.getBadgeClass(o.status)}">${o.status}</span>
+      ordersList = data.orders.filter(o => ['Processing', 'In Transit', 'Completed'].includes(o.status));
+
+      document.getElementById('delivery-orders-list').innerHTML = ordersList.length === 0
+        ? `<p class="text-xs text-slate-400 text-center py-6">No confirmed orders awaiting delivery.</p>`
+        : ordersList.map(o => `
+          <div onclick="focusOrderOnMap('${o._id}')" class="p-3.5 border rounded-xl hover:border-amber-500 cursor-pointer transition space-y-2">
+            <div class="flex justify-between items-center">
+              <span class="font-bold text-sm">${o.orderId} — ${o.customerName}</span>
+              <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full ${CountingCornApp.getBadgeClass(o.status)}">${o.status}</span>
+            </div>
+            <div class="flex items-center justify-between text-xs bg-slate-50 px-2.5 py-1.5 rounded-lg border">
+              <span class="text-slate-600 font-medium">📞 ${o.contactNumber || 'No contact #'}</span>
+              ${o.contactNumber ? `<a href="tel:${o.contactNumber}" onclick="event.stopPropagation()" class="text-emerald-700 font-bold hover:underline">Call Customer</a>` : ''}
+            </div>
+            <p class="text-xs text-slate-500">${o.address}</p>
+            <p class="text-xs font-semibold text-slate-700">${o.items.map(i => `${i.name} (${i.qty}kg)`).join(', ')} • ₱${o.totalAmount.toFixed(2)}</p>
+            <div class="flex flex-wrap gap-1.5 pt-1" onclick="event.stopPropagation()">
+              <button onclick="viewDriverReceipt('${o._id}')" class="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-800 px-2.5 py-1 rounded-lg font-semibold">Receipt</button>
+              ${o.status === 'Processing' ? `<button onclick="updateDeliveryStatus('${o._id}', 'In Transit')" class="text-[11px] bg-amber-100 text-amber-800 px-2.5 py-1 rounded-lg font-semibold">Out for Delivery</button>` : ''}
+              ${o.status !== 'Completed' ? `<button onclick="updateDeliveryStatus('${o._id}', 'Completed')" class="text-[11px] bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-lg font-semibold">Mark Delivered</button>` : ''}
+            </div>
           </div>
-          <p class="text-xs text-slate-600 mt-1 font-medium">${o.customerName}</p>
-          <p class="text-xs text-slate-500">${o.address}</p>
-        </div>
-      `).join('');
+        `).join('');
+
+      if (ordersList.length > 0) focusOrderOnMap(ordersList[0]._id);
     }
 
-    function selectDispatchOrder(id) {
-      selectedOrder = ordersCache.find(o => o._id === id);
-      if (!selectedOrder) return;
-
-      document.getElementById('dispatch-details').classList.remove('hidden');
-      document.getElementById('disp-order-id').innerText = `${selectedOrder.orderId} - ${selectedOrder.customerName}`;
-      document.getElementById('disp-address').innerText = `Address: ${selectedOrder.address} | Total: ₱${selectedOrder.totalAmount.toFixed(2)}`;
-
-      dispatchMap.setView([selectedOrder.lat, selectedOrder.lng], 15);
-      if (dispatchMarker) dispatchMap.removeLayer(dispatchMarker);
-      dispatchMarker = L.marker([selectedOrder.lat, selectedOrder.lng]).addTo(dispatchMap)
-        .bindPopup(`<b>${selectedOrder.orderId}</b><br>${selectedOrder.customerName}`)
-        .openPopup();
+    function focusOrderOnMap(id) {
+      const order = ordersList.find(o => o._id === id);
+      if (!order) return;
+      const lat = order.lat || 8.4772;
+      const lng = order.lng || 124.6459;
+      driverMap.setView([lat, lng], 15);
+      dropoffMarker.setLatLng([lat, lng]).bindPopup(`<b>${order.orderId}</b><br>${order.customerName} (${order.contactNumber || 'N/A'})<br>${order.address}`).openPopup();
+      document.getElementById('selected-order-label').innerText = `Pinned: ${order.orderId} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
     }
 
-    async function updateDeliveryStatus(status) {
-      if (!selectedOrder) return;
-      await fetch(`/api/orders/${selectedOrder._id}/status`, {
+    function viewDriverReceipt(orderId) {
+      const o = ordersList.find(ord => ord._id === orderId);
+      if (!o) return;
+      document.getElementById('driver-receipt-content').innerHTML = `
+        <p><b>Receipt #:</b> ${o.receiptNumber}</p>
+        <p><b>Order ID:</b> ${o.orderId}</p>
+        <p><b>Customer:</b> ${o.customerName}</p>
+        <p><b>Contact #:</b> ${o.contactNumber || 'N/A'}</p>
+        <p><b>Address:</b> ${o.address}</p>
+        <p><b>Date:</b> ${new Date(o.createdAt).toLocaleString()}</p>
+        <p><b>Status:</b> ${o.status} (${o.paymentStatus})</p>
+        <hr class="my-2">
+        ${o.items.map(i => `<div class="flex justify-between"><span>${i.name} (${i.qty}kg @ ₱${i.price})</span><span>₱${i.subtotal.toFixed(2)}</span></div>`).join('')}
+        <hr class="my-2">
+        <div class="flex justify-between font-bold text-sm"><span>TOTAL TO COLLECT:</span><span>₱${o.totalAmount.toFixed(2)}</span></div>
+      `;
+      document.getElementById('driver-receipt-modal').classList.remove('hidden');
+    }
+
+    async function updateDeliveryStatus(id, status) {
+      await fetch(`/api/orders/${id}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status })
       });
-      await renderDispatchList();
-      CountingCornApp.showToast(`Order marked as ${status}`);
+      await loadDeliveries();
+      CountingCornApp.showToast(`Order updated to ${status}`);
     }
   </script>
 </body>
