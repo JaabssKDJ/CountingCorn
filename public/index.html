@@ -3,94 +3,169 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Counting Corn - Login Portal</title>
+  <title>Counting Corn - Login & Register</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="styles.css">
 </head>
-<body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4">
-  <div class="bg-white text-slate-800 rounded-3xl shadow-2xl max-w-md w-full p-8">
-    <div class="text-center mb-6">
-      <div class="inline-flex p-3 bg-amber-100 text-amber-600 rounded-2xl mb-3">
-        <i data-lucide="wheat" class="w-10 h-10"></i>
+<body class="bg-amber-50 min-h-screen flex items-center justify-center p-4 font-sans text-slate-800">
+
+  <div class="bg-white rounded-3xl shadow-xl border border-amber-100 max-w-md w-full p-8 space-y-6">
+    <div class="text-center">
+      <div class="bg-amber-500 text-amber-950 w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-md">
+        <i data-lucide="wheat" class="w-8 h-8"></i>
       </div>
-      <h1 class="text-2xl font-bold text-slate-900">Counting Corn</h1>
-      <p class="text-xs text-slate-500 mt-1">Select your User Role to log in</p>
+      <h1 class="text-2xl font-extrabold text-slate-900">Counting Corn</h1>
+      <p class="text-xs text-slate-500 mt-1">Harvest, Spoilage, Sales & Delivery Management</p>
     </div>
 
-    <div class="grid grid-cols-3 gap-1.5 p-1.5 bg-slate-100 rounded-2xl mb-6 text-xs font-semibold">
-      <button type="button" onclick="selectRole('Customer')" id="tab-Customer" class="role-tab-btn py-2.5 rounded-xl bg-amber-600 text-white shadow">Customer</button>
-      <button type="button" onclick="selectRole('Staff')" id="tab-Staff" class="role-tab-btn py-2.5 rounded-xl text-slate-600">Staff</button>
-      <button type="button" onclick="selectRole('Admin')" id="tab-Admin" class="role-tab-btn py-2.5 rounded-xl text-slate-600">Admin</button>
+    <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+      <button id="tab-login" onclick="switchAuthMode('login')" class="py-2 rounded-lg bg-white text-amber-700 shadow-sm">Sign In</button>
+      <button id="tab-register" onclick="switchAuthMode('register')" class="py-2 rounded-lg text-slate-500">Create Account</button>
     </div>
 
-    <form onsubmit="handleLogin(event)" class="space-y-4">
+    <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
       <div>
-        <label class="block text-xs font-bold text-slate-600 mb-1 uppercase">Username</label>
-        <input type="text" id="login-username" value="customer" required class="w-full border border-slate-300 rounded-xl px-4 py-3 text-sm">
-      </div>
-      <div>
-        <label class="block text-xs font-bold text-slate-600 mb-1 uppercase">Password</label>
-        <input type="password" id="login-password" value="123" required class="w-full border border-slate-300 rounded-xl px-4 py-3 text-sm">
-        <p class="text-[11px] text-slate-400 mt-1">Default demo password for all roles: <b>123</b></p>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Login Portal Role</label>
+        <select id="role-select" onchange="autofillDemo()" class="w-full border border-slate-300 rounded-xl p-3 text-sm bg-slate-50 font-semibold">
+          <option value="Admin">Admin (Farm Owner / Manager)</option>
+          <option value="Staff">Staff (Warehouse & Delivery)</option>
+          <option value="Customer">Customer (Buyer Portal)</option>
+        </select>
       </div>
 
-      <div id="login-error" class="hidden text-xs text-red-600 bg-red-50 p-3 rounded-xl border border-red-200">
-        Invalid credentials for selected role.
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Username</label>
+        <input type="text" id="username" value="admin" required class="w-full border border-slate-300 rounded-xl p-3 text-sm">
       </div>
 
-      <button type="submit" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3.5 rounded-xl shadow-lg text-sm">
-        Enter Portal
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Password</label>
+        <input type="password" id="password" value="123" required class="w-full border border-slate-300 rounded-xl p-3 text-sm">
+      </div>
+
+      <button type="submit" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3.5 rounded-xl shadow-md transition">
+        Sign In to Portal
+      </button>
+
+      <div class="bg-slate-50 p-3 rounded-xl border text-[11px] text-slate-500 space-y-1">
+        <p class="font-bold text-slate-700">Demo Accounts (Password: 123):</p>
+        <p>• <b>Admin:</b> <code>admin</code> (can log in as Admin or Staff)</p>
+        <p>• <b>Staff:</b> <code>staff</code> (can log in as Staff only)</p>
+        <p>• <b>Customer:</b> <code>customer</code> (can log in as Customer)</p>
+      </div>
+    </form>
+
+    <form id="register-form" onsubmit="handleRegister(event)" class="hidden space-y-3">
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
+        <input type="text" id="reg-name" required placeholder="e.g. Juan Dela Cruz" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm">
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Contact Number</label>
+        <input type="tel" id="reg-contact" required placeholder="e.g. 09171234567" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm">
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Account Role</label>
+        <select id="reg-role" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm bg-slate-50 font-semibold">
+          <option value="Customer">Customer</option>
+          <option value="Staff">Staff</option>
+          <option value="Admin">Admin</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Username</label>
+        <input type="text" id="reg-username" required placeholder="Choose a username" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm">
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Password</label>
+        <input type="password" id="reg-password" required placeholder="Create a password" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm">
+      </div>
+
+      <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md transition">
+        Create Account & Sign In
       </button>
     </form>
   </div>
 
   <script src="app.js"></script>
   <script>
-    let activeRole = 'Customer';
+    lucide.createIcons();
 
-    function selectRole(role) {
-      activeRole = role;
-      document.querySelectorAll('.role-tab-btn').forEach(btn => {
-        btn.classList.remove('bg-amber-600', 'text-white', 'shadow');
-        btn.classList.add('text-slate-600');
-      });
-      const activeBtn = document.getElementById(`tab-${role}`);
-      activeBtn.classList.add('bg-amber-600', 'text-white', 'shadow');
-      activeBtn.classList.remove('text-slate-600');
-      document.getElementById('login-username').value = role.toLowerCase();
+    function switchAuthMode(mode) {
+      const loginForm = document.getElementById('login-form');
+      const regForm = document.getElementById('register-form');
+      const tabLogin = document.getElementById('tab-login');
+      const tabReg = document.getElementById('tab-register');
+
+      if (mode === 'login') {
+        loginForm.classList.remove('hidden');
+        regForm.classList.add('hidden');
+        tabLogin.className = 'py-2 rounded-lg bg-white text-amber-700 shadow-sm';
+        tabReg.className = 'py-2 rounded-lg text-slate-500';
+      } else {
+        loginForm.classList.add('hidden');
+        regForm.classList.remove('hidden');
+        tabReg.className = 'py-2 rounded-lg bg-white text-emerald-700 shadow-sm';
+        tabLogin.className = 'py-2 rounded-lg text-slate-500';
+      }
+    }
+
+    function autofillDemo() {
+      const role = document.getElementById('role-select').value;
+      document.getElementById('username').value = role.toLowerCase();
+      document.getElementById('password').value = '123';
     }
 
     async function handleLogin(e) {
       e.preventDefault();
-      const username = document.getElementById('login-username').value.trim();
-      const password = document.getElementById('login-password').value.trim();
+      const role = document.getElementById('role-select').value;
+      const username = document.getElementById('username').value;
+      const password = document.getElementById('password').value;
 
       const res = await fetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, role: activeRole })
+        body: JSON.stringify({ username, password, role })
       });
 
-      if (res.ok) {
-        const user = await res.json();
-        CountingCornApp.setSession(user);
-        redirectByRole(user.role);
-      } else {
-        document.getElementById('login-error').classList.remove('hidden');
-      }
-    }
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'Login failed');
 
-    function redirectByRole(role) {
-      if (role === 'Admin') window.location.href = 'admin.html';
-      else if (role === 'Staff') window.location.href = 'delivery.html';
+      CountingCornApp.setSession(data);
+      if (data.role === 'Admin') window.location.href = 'admin.html';
+      else if (data.role === 'Staff') window.location.href = 'delivery.html';
       else window.location.href = 'customer.html';
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
-      lucide.createIcons();
-      const session = CountingCornApp.getSession();
-      if (session) redirectByRole(session.role);
-    });
+    async function handleRegister(e) {
+      e.preventDefault();
+      const payload = {
+        name: document.getElementById('reg-name').value,
+        contactNumber: document.getElementById('reg-contact').value,
+        role: document.getElementById('reg-role').value,
+        username: document.getElementById('reg-username').value,
+        password: document.getElementById('reg-password').value
+      };
+
+      const res = await fetch('/api/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'Registration failed');
+
+      CountingCornApp.setSession(data);
+      if (data.role === 'Admin') window.location.href = 'admin.html';
+      else if (data.role === 'Staff') window.location.href = 'delivery.html';
+      else window.location.href = 'customer.html';
+    }
   </script>
 </body>
 </html>
