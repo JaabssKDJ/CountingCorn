@@ -110,7 +110,9 @@ function isValidDeliveryLocation(lat, lng) {
   const numLat = Number(lat);
   const numLng = Number(lng);
   if (Number.isNaN(numLat) || Number.isNaN(numLng)) return false;
-  return numLat >= 8.30 && numLat <= 8.65 && numLng >= 124.45 && numLng <= 124.85;
+  if (numLat < 8.30 || numLat > 8.65 || numLng < 124.45 || numLng > 124.85) return false;
+  if (numLat > 8.505 && numLng > 124.56 && numLng < 124.73) return false;
+  return true;
 }
 
 async function syncSalesReports() {
@@ -207,9 +209,38 @@ async function seedInitialData() {
 
 app.post('/api/register', async (req, res) => {
   try {
-    const { name, username, password, contactNumber, role } = req.body;
-    if (!name || !username || !password || !contactNumber || !role) {
+    const { name, username, password, contactNumber } = req.body;
+    if (!name || !username || !password || !contactNumber) {
       return res.status(400).json({ error: 'All fields including contact number are required' });
+    }
+    const existing = await User.findOne({ username: username.trim() });
+    if (existing) {
+      return res.status(400).json({ error: 'Username is already taken' });
+    }
+    const user = await User.create({
+      name: name.trim(),
+      username: username.trim(),
+      password,
+      contactNumber: contactNumber.trim(),
+      role: 'Customer'
+    });
+    res.json({ id: user._id, name: user.name, role: 'Customer', actualRole: 'Customer', contactNumber: user.contactNumber });
+  } catch (err) {
+    res.status(400).json({ error: 'Could not create customer account' });
+  }
+});
+
+app.post('/api/admin/users', async (req, res) => {
+  try {
+    const { creatorRole, name, username, password, contactNumber, role } = req.body;
+    if (creatorRole !== 'Admin') {
+      return res.status(403).json({ error: 'Only Admin accounts can create Staff or Admin accounts' });
+    }
+    if (!['Admin', 'Staff'].includes(role)) {
+      return res.status(400).json({ error: 'Invalid role selected' });
+    }
+    if (!name || !username || !password || !contactNumber) {
+      return res.status(400).json({ error: 'All fields are required' });
     }
     const existing = await User.findOne({ username: username.trim() });
     if (existing) {
@@ -222,9 +253,9 @@ app.post('/api/register', async (req, res) => {
       contactNumber: contactNumber.trim(),
       role
     });
-    res.json({ id: user._id, name: user.name, role: user.role, contactNumber: user.contactNumber });
+    res.json({ id: user._id, name: user.name, username: user.username, role: user.role, contactNumber: user.contactNumber });
   } catch (err) {
-    res.status(400).json({ error: 'Could not create account' });
+    res.status(400).json({ error: 'Could not create internal account' });
   }
 });
 
@@ -259,6 +290,7 @@ app.get('/api/state', async (req, res) => {
   const spoilageLogs = await SpoilageLog.find().sort({ loggedAt: -1 });
   const orders = await Order.find().sort({ createdAt: -1 });
   const salesReports = await syncSalesReports();
+  const internalUsers = await User.find({ role: { $in: ['Admin', 'Staff'] } }).select('name username role contactNumber');
 
   const catalog = cornTypes.map(ct => {
     const matchingBatches = batches.filter(b => b.cornName === ct.name);
@@ -266,7 +298,7 @@ app.get('/api/state', async (req, res) => {
     return { ...ct.toObject(), availableStock };
   });
 
-  res.json({ catalog, batches, reasons, spoilageLogs, orders, salesReports });
+  res.json({ catalog, batches, reasons, spoilageLogs, orders, salesReports, internalUsers });
 });
 
 app.get('/api/reports/sales', async (req, res) => {
@@ -358,7 +390,7 @@ app.post('/api/orders', async (req, res) => {
     return res.status(400).json({ error: 'Delivery address landmark is required' });
   }
   if (!isValidDeliveryLocation(lat, lng)) {
-    return res.status(400).json({ error: 'Invalid delivery pin location. Please pin a valid spot within the Cagayan de Oro / Misamis Oriental service area.' });
+    return res.status(400).json({ error: 'Invalid delivery location. Pin must be on land within our service area (not in the ocean/bay).' });
   }
 
   let totalAmount = 0;
@@ -411,8 +443,8 @@ app.put('/api/orders/:id/status', async (req, res) => {
   if (!order) return res.status(404).json({ error: 'Order not found' });
 
   if (status === 'Cancelled') {
-    if (order.status === 'In Transit' || order.status === 'Completed') {
-      return res.status(400).json({ error: 'Cannot cancel an order already in transit or completed' });
+    if (order.status !== 'Pending') {
+      return res.status(400).json({ error: 'Order can no longer be cancelled after Admin confirmation.' });
     }
     if (order.inventoryDeducted) {
       for (const item of order.items) {
