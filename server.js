@@ -19,9 +19,10 @@ mongoose.connect(MONGO_URI)
   .catch(err => console.error('MongoDB Connection Error:', err));
 
 const userSchema = new mongoose.Schema({
-  name: String,
-  username: { type: String, unique: true },
-  password: String,
+  name: { type: String, required: true },
+  username: { type: String, unique: true, required: true },
+  password: { type: String, required: true },
+  contactNumber: { type: String, default: '' },
   role: { type: String, enum: ['Admin', 'Staff', 'Customer'], required: true }
 });
 
@@ -48,8 +49,6 @@ const batchSchema = new mongoose.Schema({
   harvestDate: { type: Date, default: Date.now }
 });
 
-batchSchema.index({ cornName: 1, sellableQty: 1, harvestDate: 1 });
-
 const spoilageReasonSchema = new mongoose.Schema({
   reason: { type: String, required: true, unique: true }
 });
@@ -63,12 +62,11 @@ const spoilageLogSchema = new mongoose.Schema({
   loggedAt: { type: Date, default: Date.now }
 });
 
-spoilageLogSchema.index({ cornName: 1, reason: 1, loggedAt: -1 });
-
 const orderSchema = new mongoose.Schema({
   orderId: String,
   receiptNumber: String,
   customerName: String,
+  contactNumber: { type: String, default: '' },
   items: [{
     cornTypeId: String,
     name: String,
@@ -86,8 +84,6 @@ const orderSchema = new mongoose.Schema({
   inventoryDeducted: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now }
 });
-
-orderSchema.index({ status: 1, createdAt: -1 });
 
 const salesReportSchema = new mongoose.Schema({
   periodType: { type: String, enum: ['Daily', 'Monthly'], required: true },
@@ -110,112 +106,80 @@ const SpoilageLog = mongoose.model('SpoilageLog', spoilageLogSchema);
 const Order = mongoose.model('Order', orderSchema);
 const SalesReport = mongoose.model('SalesReport', salesReportSchema);
 
+function isValidDeliveryLocation(lat, lng) {
+  const numLat = Number(lat);
+  const numLng = Number(lng);
+  if (Number.isNaN(numLat) || Number.isNaN(numLng)) return false;
+  return numLat >= 8.30 && numLat <= 8.65 && numLng >= 124.45 && numLng <= 124.85;
+}
+
 async function syncSalesReports() {
-  const dailyAgg = await Order.aggregate([
-    {
-      $addFields: {
-        dayKey: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
-        orderKg: { $sum: '$items.qty' }
-      }
-    },
-    {
-      $group: {
-        _id: '$dayKey',
-        totalOrders: { $sum: 1 },
-        completedOrders: {
-          $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, 1, 0] }
-        },
-        cancelledOrders: {
-          $sum: { $cond: [{ $eq: ['$status', 'Cancelled'] }, 1, 0] }
-        },
-        totalKgSold: {
-          $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, '$orderKg', 0] }
-        },
-        totalRevenue: {
-          $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, '$totalAmount', 0] }
-        }
-      }
-    },
-    { $sort: { _id: -1 } }
-  ]);
+  const orders = await Order.find();
+  const dailyMap = {};
+  const monthlyMap = {};
 
-  const monthlyAgg = await Order.aggregate([
-    {
-      $addFields: {
-        monthKey: { $dateToString: { format: '%Y-%m', date: '$createdAt' } },
-        orderKg: { $sum: '$items.qty' }
-      }
-    },
-    {
-      $group: {
-        _id: '$monthKey',
-        totalOrders: { $sum: 1 },
-        completedOrders: {
-          $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, 1, 0] }
-        },
-        cancelledOrders: {
-          $sum: { $cond: [{ $eq: ['$status', 'Cancelled'] }, 1, 0] }
-        },
-        totalKgSold: {
-          $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, '$orderKg', 0] }
-        },
-        totalRevenue: {
-          $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, '$totalAmount', 0] }
-        }
-      }
-    },
-    { $sort: { _id: -1 } }
-  ]);
+  for (const o of orders) {
+    const dt = new Date(o.createdAt);
+    const yyyy = dt.getFullYear();
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getDate()).padStart(2, '0');
 
-  for (const row of dailyAgg) {
+    const dayKey = `${yyyy}-${mm}-${dd}`;
+    const monthKey = `${yyyy}-${mm}`;
+
+    if (!dailyMap[dayKey]) {
+      dailyMap[dayKey] = { totalOrders: 0, completedOrders: 0, cancelledOrders: 0, totalKgSold: 0, totalRevenue: 0 };
+    }
+    if (!monthlyMap[monthKey]) {
+      monthlyMap[monthKey] = { totalOrders: 0, completedOrders: 0, cancelledOrders: 0, totalKgSold: 0, totalRevenue: 0 };
+    }
+
+    const orderKg = o.items.reduce((sum, i) => sum + (i.qty || 0), 0);
+
+    dailyMap[dayKey].totalOrders += 1;
+    monthlyMap[monthKey].totalOrders += 1;
+
+    if (o.status === 'Completed') {
+      dailyMap[dayKey].completedOrders += 1;
+      dailyMap[dayKey].totalKgSold += orderKg;
+      dailyMap[dayKey].totalRevenue += o.totalAmount;
+
+      monthlyMap[monthKey].completedOrders += 1;
+      monthlyMap[monthKey].totalKgSold += orderKg;
+      monthlyMap[monthKey].totalRevenue += o.totalAmount;
+    } else if (o.status === 'Cancelled') {
+      dailyMap[dayKey].cancelledOrders += 1;
+      monthlyMap[monthKey].cancelledOrders += 1;
+    }
+  }
+
+  for (const [periodKey, stats] of Object.entries(dailyMap)) {
     await SalesReport.findOneAndUpdate(
-      { periodType: 'Daily', periodKey: row._id },
-      {
-        totalOrders: row.totalOrders,
-        completedOrders: row.completedOrders,
-        cancelledOrders: row.cancelledOrders,
-        totalKgSold: row.totalKgSold,
-        totalRevenue: row.totalRevenue,
-        generatedAt: new Date()
-      },
+      { periodType: 'Daily', periodKey },
+      { ...stats, generatedAt: new Date() },
       { upsert: true, new: true }
     );
   }
 
-  for (const row of monthlyAgg) {
+  for (const [periodKey, stats] of Object.entries(monthlyMap)) {
     await SalesReport.findOneAndUpdate(
-      { periodType: 'Monthly', periodKey: row._id },
-      {
-        totalOrders: row.totalOrders,
-        completedOrders: row.completedOrders,
-        cancelledOrders: row.cancelledOrders,
-        totalKgSold: row.totalKgSold,
-        totalRevenue: row.totalRevenue,
-        generatedAt: new Date()
-      },
+      { periodType: 'Monthly', periodKey },
+      { ...stats, generatedAt: new Date() },
       { upsert: true, new: true }
     );
   }
 
-  const daily = await SalesReport.find({ periodType: 'Daily' })
-    .select('periodType periodKey totalOrders completedOrders cancelledOrders totalKgSold totalRevenue')
-    .sort({ periodKey: -1 })
-    .limit(30);
-
-  const monthly = await SalesReport.find({ periodType: 'Monthly' })
-    .select('periodType periodKey totalOrders completedOrders cancelledOrders totalKgSold totalRevenue')
-    .sort({ periodKey: -1 })
-    .limit(12);
-
+  const daily = await SalesReport.find({ periodType: 'Daily' }).sort({ periodKey: -1 });
+  const monthly = await SalesReport.find({ periodType: 'Monthly' }).sort({ periodKey: -1 });
   return { daily, monthly };
 }
 
 async function seedInitialData() {
   if (await User.countDocuments() === 0) {
     await User.insertMany([
-      { name: 'Farm Owner', username: 'admin', password: '123', role: 'Admin' },
-      { name: 'Warehouse & Delivery Staff', username: 'staff', password: '123', role: 'Staff' },
-      { name: 'Kristina Abejay', username: 'customer', password: '123', role: 'Customer' }
+      { name: 'Farm Owner', username: 'admin', password: '123', contactNumber: '09171234567', role: 'Admin' },
+      { name: 'Warehouse & Delivery Staff', username: 'staff', password: '123', contactNumber: '09181234567', role: 'Staff' },
+      { name: 'Kristina Abejay', username: 'customer', password: '123', contactNumber: '09191234567', role: 'Customer' }
     ]);
   }
   if (await CornType.countDocuments() === 0) {
@@ -241,52 +205,66 @@ async function seedInitialData() {
   await syncSalesReports();
 }
 
+app.post('/api/register', async (req, res) => {
+  try {
+    const { name, username, password, contactNumber, role } = req.body;
+    if (!name || !username || !password || !contactNumber || !role) {
+      return res.status(400).json({ error: 'All fields including contact number are required' });
+    }
+    const existing = await User.findOne({ username: username.trim() });
+    if (existing) {
+      return res.status(400).json({ error: 'Username is already taken' });
+    }
+    const user = await User.create({
+      name: name.trim(),
+      username: username.trim(),
+      password,
+      contactNumber: contactNumber.trim(),
+      role
+    });
+    res.json({ id: user._id, name: user.name, role: user.role, contactNumber: user.contactNumber });
+  } catch (err) {
+    res.status(400).json({ error: 'Could not create account' });
+  }
+});
+
 app.post('/api/login', async (req, res) => {
   const { username, password, role } = req.body;
-  let user = await User.findOne({ username, password, role }).select('_id name role');
-  if (!user && password === '123') {
-    user = await User.findOne({ role }).select('_id name role');
+  const user = await User.findOne({ username, password });
+  if (!user) return res.status(401).json({ error: 'Invalid username or password' });
+
+  if (user.role === 'Staff' && role !== 'Staff') {
+    return res.status(403).json({ error: 'Staff accounts can only log in as Staff' });
   }
-  if (!user) return res.status(401).json({ error: 'Invalid credentials or role' });
-  res.json({ id: user._id, name: user.name, role: user.role });
+  if (user.role === 'Admin' && role !== 'Admin' && role !== 'Staff') {
+    return res.status(403).json({ error: 'Admin accounts can only log in as Admin or Staff' });
+  }
+  if (user.role === 'Customer' && role !== 'Customer') {
+    return res.status(403).json({ error: 'Customer accounts can only log in as Customer' });
+  }
+
+  res.json({
+    id: user._id,
+    name: user.name,
+    role: role,
+    actualRole: user.role,
+    contactNumber: user.contactNumber || ''
+  });
 });
 
 app.get('/api/state', async (req, res) => {
-  const cornTypes = await CornType.find().select('name unit currentPrice img priceHistory');
-  const batches = await HarvestBatch.find()
-    .select('batchCode cornTypeId cornName initialQty sellableQty spoiledQty spoilagePercentage harvestDate')
-    .sort({ harvestDate: -1 })
-    .limit(100);
-  const reasons = await SpoilageReason.find().select('reason');
-  const spoilageLogs = await SpoilageLog.find()
-    .select('batchCode cornName qty reason loggedAt')
-    .sort({ loggedAt: -1 })
-    .limit(50);
-  const orders = await Order.find()
-    .select('orderId receiptNumber customerName items totalAmount address lat lng paymentStatus status cancelReason createdAt')
-    .sort({ createdAt: -1 })
-    .limit(100);
-
+  const cornTypes = await CornType.find();
+  const batches = await HarvestBatch.find().sort({ harvestDate: -1 });
+  const reasons = await SpoilageReason.find();
+  const spoilageLogs = await SpoilageLog.find().sort({ loggedAt: -1 });
+  const orders = await Order.find().sort({ createdAt: -1 });
   const salesReports = await syncSalesReports();
 
-  const stockAggregation = await HarvestBatch.aggregate([
-    { $match: { sellableQty: { $gt: 0 } } },
-    {
-      $group: {
-        _id: '$cornName',
-        availableStock: { $sum: '$sellableQty' },
-        totalSpoiled: { $sum: '$spoiledQty' },
-        activeBatches: { $sum: 1 }
-      }
-    }
-  ]);
-
-  const stockMap = Object.fromEntries(stockAggregation.map(s => [s._id, s.availableStock]));
-
-  const catalog = cornTypes.map(ct => ({
-    ...ct.toObject(),
-    availableStock: stockMap[ct.name] || 0
-  }));
+  const catalog = cornTypes.map(ct => {
+    const matchingBatches = batches.filter(b => b.cornName === ct.name);
+    const availableStock = matchingBatches.reduce((sum, b) => sum + b.sellableQty, 0);
+    return { ...ct.toObject(), availableStock };
+  });
 
   res.json({ catalog, batches, reasons, spoilageLogs, orders, salesReports });
 });
@@ -294,87 +272,6 @@ app.get('/api/state', async (req, res) => {
 app.get('/api/reports/sales', async (req, res) => {
   const reports = await syncSalesReports();
   res.json(reports);
-});
-
-app.get('/api/reports/spoilage', async (req, res) => {
-  const spoilageSummary = await SpoilageLog.aggregate([
-    {
-      $group: {
-        _id: { cornName: '$cornName', reason: '$reason' },
-        totalSpoiledKg: { $sum: '$qty' },
-        incidentCount: { $sum: 1 },
-        lastReported: { $max: '$loggedAt' }
-      }
-    },
-    {
-      $project: {
-        _id: 0,
-        cornName: '$_id.cornName',
-        reason: '$_id.reason',
-        totalSpoiledKg: 1,
-        incidentCount: 1,
-        lastReported: 1
-      }
-    },
-    { $sort: { totalSpoiledKg: -1 } }
-  ]);
-  res.json(spoilageSummary);
-});
-
-app.get('/api/analytics/queries', async (req, res) => {
-  const topCompletedOrders = await Order.find({ status: 'Completed' })
-    .select('orderId customerName totalAmount createdAt')
-    .sort({ totalAmount: -1 })
-    .limit(5);
-
-  const activeDispatches = await Order.find({ status: { $in: ['Pending', 'Processing', 'In Transit'] } })
-    .select('orderId customerName address status totalAmount createdAt')
-    .sort({ createdAt: 1 })
-    .limit(10);
-
-  const lowStockBatches = await HarvestBatch.find({ sellableQty: { $gt: 0, $lt: 100 } })
-    .select('batchCode cornName sellableQty harvestDate')
-    .sort({ harvestDate: 1 })
-    .limit(5);
-
-  const highSpoilageBatches = await HarvestBatch.find({ spoilagePercentage: { $gt: 5 } })
-    .select('batchCode cornName initialQty spoiledQty spoilagePercentage')
-    .sort({ spoilagePercentage: -1 })
-    .limit(5);
-
-  const recentCancellations = await Order.find({ status: 'Cancelled' })
-    .select('orderId customerName cancelReason totalAmount createdAt')
-    .sort({ createdAt: -1 })
-    .limit(5);
-
-  res.json({
-    topCompletedOrders,
-    activeDispatches,
-    lowStockBatches,
-    highSpoilageBatches,
-    recentCancellations
-  });
-});
-
-app.get('/api/debug/index-stats', async (req, res) => {
-  const orderQueryPlan = await Order.find({ status: 'Completed' })
-    .sort({ createdAt: -1 })
-    .explain('executionStats');
-
-  const batchQueryPlan = await HarvestBatch.find({ cornName: 'Yellow Sweet Corn', sellableQty: { $gt: 0 } })
-    .sort({ harvestDate: 1 })
-    .explain('executionStats');
-
-  res.json({
-    orderStatusIndexStats: {
-      winningPlan: orderQueryPlan.queryPlanner?.winningPlan,
-      executionStats: orderQueryPlan.executionStats
-    },
-    batchFifoIndexStats: {
-      winningPlan: batchQueryPlan.queryPlanner?.winningPlan,
-      executionStats: batchQueryPlan.executionStats
-    }
-  });
 });
 
 app.post('/api/corn-types', async (req, res) => {
@@ -427,165 +324,133 @@ app.post('/api/spoilage-reasons', async (req, res) => {
 });
 
 app.post('/api/spoilage', async (req, res) => {
-  const session = await mongoose.startSession();
-  try {
-    let updatedBatch = null;
+  const { batchId, qty, reason } = req.body;
+  const batch = await HarvestBatch.findById(batchId);
+  const lossQty = Number(qty);
 
-    await session.withTransaction(async () => {
-      const { batchId, qty, reason } = req.body;
-      const lossQty = Number(qty);
-
-      const batch = await HarvestBatch.findById(batchId).session(session);
-      if (!batch || lossQty <= 0 || lossQty > batch.sellableQty) {
-        throw new Error('Invalid batch or spoilage exceeds sellable stock');
-      }
-
-      batch.sellableQty -= lossQty;
-      batch.spoiledQty += lossQty;
-      batch.spoilagePercentage = Number(((batch.spoiledQty / batch.initialQty) * 100).toFixed(2));
-      await batch.save({ session });
-
-      if (!reason) {
-        throw new Error('Spoilage reason is required; rolling back batch deduction');
-      }
-      await SpoilageLog.create([{
-        batchId: batch._id,
-        batchCode: batch.batchCode,
-        cornName: batch.cornName,
-        qty: lossQty,
-        reason
-      }], { session });
-
-      updatedBatch = batch;
-    });
-
-    res.json(updatedBatch);
-  } catch (err) {
-    res.status(400).json({ error: err.message || 'Transaction failed and rolled back' });
-  } finally {
-    await session.endSession();
+  if (!batch || lossQty > batch.sellableQty) {
+    return res.status(400).json({ error: 'Invalid batch or spoilage exceeds sellable stock' });
   }
+
+  batch.sellableQty -= lossQty;
+  batch.spoiledQty += lossQty;
+  batch.spoilagePercentage = Number(((batch.spoiledQty / batch.initialQty) * 100).toFixed(2));
+  await batch.save();
+
+  await SpoilageLog.create({
+    batchId: batch._id,
+    batchCode: batch.batchCode,
+    cornName: batch.cornName,
+    qty: lossQty,
+    reason
+  });
+
+  res.json(batch);
 });
 
 app.post('/api/orders', async (req, res) => {
-  try {
-    const { customerName, items, address, lat, lng } = req.body || {};
-    if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ error: 'items must be a non-empty array' });
-    }
+  const { customerName, contactNumber, items, address, lat, lng } = req.body;
 
-    let totalAmount = 0;
-    const verifiedItems = [];
-
-    for (const item of items) {
-      const corn = await CornType.findById(item.cornTypeId);
-      if (!corn) {
-        return res.status(404).json({ error: 'Corn type not found' });
-      }
-      const qty = Number(item.qty) || 0;
-      const subtotal = corn.currentPrice * qty;
-      totalAmount += subtotal;
-      verifiedItems.push({
-        cornTypeId: corn._id,
-        name: corn.name,
-        qty,
-        price: corn.currentPrice,
-        subtotal
-      });
-    }
-
-    const orderCount = await Order.countDocuments();
-    const orderId = `ORD-${1001 + orderCount}`;
-    const receiptNumber = `RCPT-${Date.now().toString().slice(-6)}`;
-
-    const newOrder = await Order.create({
-      orderId,
-      receiptNumber,
-      customerName,
-      items: verifiedItems,
-      totalAmount,
-      address,
-      lat,
-      lng,
-      status: 'Pending',
-      paymentStatus: 'Unpaid'
-    });
-
-    await syncSalesReports();
-    res.json(newOrder);
-  } catch (err) {
-    console.error('Error creating order:', err);
-    res.status(400).json({ error: err.message || 'Invalid order payload' });
+  if (!contactNumber || !contactNumber.trim()) {
+    return res.status(400).json({ error: 'Customer contact number is required' });
   }
+  if (!address || !address.trim()) {
+    return res.status(400).json({ error: 'Delivery address landmark is required' });
+  }
+  if (!isValidDeliveryLocation(lat, lng)) {
+    return res.status(400).json({ error: 'Invalid delivery pin location. Please pin a valid spot within the Cagayan de Oro / Misamis Oriental service area.' });
+  }
+
+  let totalAmount = 0;
+  const verifiedItems = [];
+
+  for (const item of items) {
+    const corn = await CornType.findById(item.cornTypeId);
+    const qty = Number(item.qty);
+    if (!corn || qty <= 0) continue;
+    const subtotal = corn.currentPrice * qty;
+    totalAmount += subtotal;
+    verifiedItems.push({
+      cornTypeId: corn._id,
+      name: corn.name,
+      qty,
+      price: corn.currentPrice,
+      subtotal
+    });
+  }
+
+  if (verifiedItems.length === 0) {
+    return res.status(400).json({ error: 'Please select at least 1 kg of corn' });
+  }
+
+  const orderCount = await Order.countDocuments();
+  const orderId = `ORD-${1001 + orderCount}`;
+  const receiptNumber = `RCPT-${Date.now().toString().slice(-6)}`;
+
+  const newOrder = await Order.create({
+    orderId,
+    receiptNumber,
+    customerName,
+    contactNumber: contactNumber.trim(),
+    items: verifiedItems,
+    totalAmount,
+    address: address.trim(),
+    lat: Number(lat),
+    lng: Number(lng),
+    status: 'Pending',
+    paymentStatus: 'Unpaid'
+  });
+
+  await syncSalesReports();
+  res.json(newOrder);
 });
 
 app.put('/api/orders/:id/status', async (req, res) => {
-  const session = await mongoose.startSession();
-  try {
-    let updatedOrder = null;
+  const { status, cancelReason } = req.body;
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found' });
 
-    await session.withTransaction(async () => {
-      const { status, cancelReason } = req.body;
-      const order = await Order.findById(req.params.id).session(session);
-      if (!order) throw new Error('Order not found');
-
-      if (status === 'Cancelled') {
-        if (order.status === 'In Transit' || order.status === 'Completed') {
-          throw new Error('Cannot cancel an order already in transit or completed');
+  if (status === 'Cancelled') {
+    if (order.status === 'In Transit' || order.status === 'Completed') {
+      return res.status(400).json({ error: 'Cannot cancel an order already in transit or completed' });
+    }
+    if (order.inventoryDeducted) {
+      for (const item of order.items) {
+        const batch = await HarvestBatch.findOne({ cornName: item.name }).sort({ harvestDate: -1 });
+        if (batch) {
+          batch.sellableQty += item.qty;
+          await batch.save();
         }
-        if (order.inventoryDeducted) {
-          for (const item of order.items) {
-            const batch = await HarvestBatch.findOne({ cornName: item.name })
-              .sort({ harvestDate: -1 })
-              .session(session);
-            if (batch) {
-              batch.sellableQty += item.qty;
-              await batch.save({ session });
-            }
-          }
-          order.inventoryDeducted = false;
-        }
-        order.cancelReason = cancelReason || 'Cancelled by customer';
       }
-
-      if ((status === 'Processing' || status === 'Completed') && !order.inventoryDeducted) {
-        for (const item of order.items) {
-          let remainingToDeduct = item.qty;
-          const batches = await HarvestBatch.find({ cornName: item.name, sellableQty: { $gt: 0 } })
-            .sort({ harvestDate: 1 })
-            .session(session);
-
-          for (const batch of batches) {
-            if (remainingToDeduct <= 0) break;
-            const deduct = Math.min(batch.sellableQty, remainingToDeduct);
-            batch.sellableQty -= deduct;
-            remainingToDeduct -= deduct;
-            await batch.save({ session });
-          }
-
-          if (remainingToDeduct > 0) {
-            throw new Error(`Insufficient sellable stock for ${item.name}; rolling back order update`);
-          }
-        }
-        order.inventoryDeducted = true;
-      }
-
-      if (status === 'Completed') {
-        order.paymentStatus = 'Paid';
-      }
-
-      order.status = status;
-      await order.save({ session });
-      updatedOrder = order;
-    });
-
-    await syncSalesReports();
-    res.json(updatedOrder);
-  } catch (err) {
-    res.status(400).json({ error: err.message || 'Order status transaction rolled back' });
-  } finally {
-    await session.endSession();
+      order.inventoryDeducted = false;
+    }
+    order.cancelReason = cancelReason || 'Cancelled by customer';
   }
+
+  if ((status === 'Processing' || status === 'Completed') && !order.inventoryDeducted) {
+    for (const item of order.items) {
+      let remainingToDeduct = item.qty;
+      const batches = await HarvestBatch.find({ cornName: item.name, sellableQty: { $gt: 0 } }).sort({ harvestDate: 1 });
+      
+      for (const batch of batches) {
+        if (remainingToDeduct <= 0) break;
+        const deduct = Math.min(batch.sellableQty, remainingToDeduct);
+        batch.sellableQty -= deduct;
+        remainingToDeduct -= deduct;
+        await batch.save();
+      }
+    }
+    order.inventoryDeducted = true;
+  }
+
+  if (status === 'Completed') {
+    order.paymentStatus = 'Paid';
+  }
+
+  order.status = status;
+  await order.save();
+  await syncSalesReports();
+  res.json(order);
 });
 
 const PORT = process.env.PORT || 5000;
