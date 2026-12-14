@@ -65,6 +65,7 @@ const spoilageLogSchema = new mongoose.Schema({
 const orderSchema = new mongoose.Schema({
   orderId: String,
   receiptNumber: String,
+  customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   customerName: String,
   contactNumber: { type: String, default: '' },
   items: [{
@@ -288,7 +289,18 @@ app.get('/api/state', async (req, res) => {
   const batches = await HarvestBatch.find().sort({ harvestDate: -1 });
   const reasons = await SpoilageReason.find();
   const spoilageLogs = await SpoilageLog.find().sort({ loggedAt: -1 });
-  const orders = await Order.find().sort({ createdAt: -1 });
+
+  const orderFilter = {};
+  if (req.query.customerId && mongoose.Types.ObjectId.isValid(req.query.customerId)) {
+    orderFilter.$or = [
+      { customerId: req.query.customerId },
+      ...(req.query.customerName ? [{ customerName: req.query.customerName }] : [])
+    ];
+  } else if (req.query.customerName) {
+    orderFilter.customerName = req.query.customerName;
+  }
+  const orders = await Order.find(orderFilter).sort({ createdAt: -1 });
+
   const salesReports = await syncSalesReports();
   const internalUsers = await User.find({ role: { $in: ['Admin', 'Staff'] } }).select('name username role contactNumber');
 
@@ -381,7 +393,7 @@ app.post('/api/spoilage', async (req, res) => {
 });
 
 app.post('/api/orders', async (req, res) => {
-  const { customerName, contactNumber, items, address, lat, lng } = req.body;
+  const { customerId, customerName, contactNumber, items, address, lat, lng } = req.body;
 
   if (!contactNumber || !contactNumber.trim()) {
     return res.status(400).json({ error: 'Customer contact number is required' });
@@ -419,9 +431,12 @@ app.post('/api/orders', async (req, res) => {
   const orderId = `ORD-${1001 + orderCount}`;
   const receiptNumber = `RCPT-${Date.now().toString().slice(-6)}`;
 
+  const validCustomerId = customerId && mongoose.Types.ObjectId.isValid(customerId) ? customerId : null;
+
   const newOrder = await Order.create({
     orderId,
     receiptNumber,
+    customerId: validCustomerId,
     customerName,
     contactNumber: contactNumber.trim(),
     items: verifiedItems,
