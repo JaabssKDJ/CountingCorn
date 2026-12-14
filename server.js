@@ -68,6 +68,8 @@ const orderSchema = new mongoose.Schema({
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   customerName: String,
   contactNumber: { type: String, default: '' },
+  driverId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  driverName: { type: String, default: '' },
   items: [{
     cornTypeId: String,
     name: String,
@@ -452,10 +454,49 @@ app.post('/api/orders', async (req, res) => {
   res.json(newOrder);
 });
 
+app.put('/api/orders/:id/claim', async (req, res) => {
+  const { driverId, driverName } = req.body;
+  if (!driverId || !driverName) {
+    return res.status(400).json({ error: 'Driver information is required' });
+  }
+
+  const validDriverId = mongoose.Types.ObjectId.isValid(driverId) ? driverId : null;
+  if (!validDriverId) {
+    return res.status(400).json({ error: 'Invalid driver ID' });
+  }
+
+  const claimedOrder = await Order.findOneAndUpdate(
+    {
+      _id: req.params.id,
+      status: 'Processing',
+      driverId: null
+    },
+    {
+      $set: {
+        driverId: validDriverId,
+        driverName: driverName.trim()
+      }
+    },
+    { new: true }
+  );
+
+  if (!claimedOrder) {
+    return res.status(409).json({ error: 'This order was already claimed by another driver or is no longer available.' });
+  }
+
+  res.json(claimedOrder);
+});
+
 app.put('/api/orders/:id/status', async (req, res) => {
-  const { status, cancelReason } = req.body;
+  const { status, cancelReason, driverId, actorRole } = req.body;
   const order = await Order.findById(req.params.id);
   if (!order) return res.status(404).json({ error: 'Order not found' });
+
+  if (actorRole === 'Staff' && (status === 'In Transit' || status === 'Completed')) {
+    if (!order.driverId || String(order.driverId) !== String(driverId)) {
+      return res.status(403).json({ error: 'You must claim this order before updating its delivery status.' });
+    }
+  }
 
   if (status === 'Cancelled') {
     if (order.status !== 'Pending') {
