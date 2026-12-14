@@ -216,9 +216,12 @@
     }
 
     async function loadPortalData() {
-      const data = await CountingCornApp.fetchState();
+      const res = await fetch(`/api/state?customerId=${encodeURIComponent(user.id || '')}&customerName=${encodeURIComponent(user.name)}`);
+      const data = await res.json();
       catalogData = data.catalog;
-      ordersData = data.orders;
+      ordersData = data.orders.filter(o =>
+        (user.id && o.customerId === user.id) || o.customerName === user.name
+      );
 
       document.getElementById('customer-catalog').innerHTML = catalogData.map(p => `
         <div class="bg-white rounded-2xl border p-5 shadow-sm flex flex-col justify-between">
@@ -239,23 +242,25 @@
         </div>
       `).join('');
 
-      document.getElementById('customer-orders-table').innerHTML = ordersData.map(o => `
-        <tr class="border-b">
-          <td class="p-3 font-bold">${o.orderId}</td>
-          <td class="p-3 text-xs">${o.items.map(i => `${i.name} (${i.qty}kg)`).join(', ')}</td>
-          <td class="p-3 font-bold">₱${o.totalAmount.toFixed(2)}</td>
-          <td class="p-3">
-            <span class="px-2.5 py-1 text-xs font-semibold rounded-full ${CountingCornApp.getBadgeClass(o.status)}">${o.status}</span>
-            ${o.status === 'Cancelled' && o.cancelReason ? `<div class="text-[11px] text-red-600 mt-1">${o.cancelReason}</div>` : ''}
-          </td>
-          <td class="p-3 text-right space-x-1">
-            <button onclick="viewReceipt('${o._id}')" class="text-xs bg-amber-100 text-amber-800 px-3 py-1 rounded-lg font-semibold">View Receipt</button>
-            ${o.status === 'Pending' ? `
-              <button onclick="openCancelModal('${o._id}')" class="text-xs bg-red-100 text-red-700 hover:bg-red-200 px-3 py-1 rounded-lg font-semibold">Cancel</button>
-            ` : ''}
-          </td>
-        </tr>
-      `).join('');
+      document.getElementById('customer-orders-table').innerHTML = ordersData.length === 0
+        ? `<tr><td colspan="5" class="p-6 text-center text-xs text-slate-400">You haven't placed any orders yet.</td></tr>`
+        : ordersData.map(o => `
+          <tr class="border-b">
+            <td class="p-3 font-bold">${o.orderId}</td>
+            <td class="p-3 text-xs">${o.items.map(i => `${i.name} (${i.qty}kg)`).join(', ')}</td>
+            <td class="p-3 font-bold">₱${o.totalAmount.toFixed(2)}</td>
+            <td class="p-3">
+              <span class="px-2.5 py-1 text-xs font-semibold rounded-full ${CountingCornApp.getBadgeClass(o.status)}">${o.status}</span>
+              ${o.status === 'Cancelled' && o.cancelReason ? `<div class="text-[11px] text-red-600 mt-1">${o.cancelReason}</div>` : ''}
+            </td>
+            <td class="p-3 text-right space-x-1">
+              <button onclick="viewReceipt('${o._id}')" class="text-xs bg-amber-100 text-amber-800 px-3 py-1 rounded-lg font-semibold">View Receipt</button>
+              ${o.status === 'Pending' ? `
+                <button onclick="openCancelModal('${o._id}')" class="text-xs bg-red-100 text-red-700 hover:bg-red-200 px-3 py-1 rounded-lg font-semibold">Cancel</button>
+              ` : ''}
+            </td>
+          </tr>
+        `).join('');
     }
 
     function openCancelModal(orderId) {
@@ -431,6 +436,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          customerId: user.id,
           customerName: user.name,
           contactNumber,
           items: cart,
