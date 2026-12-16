@@ -33,21 +33,15 @@
           <option value="Customer">Customer (Buyer Portal)</option>
         </select>
       </div>
-
       <div>
         <label class="block text-xs font-semibold text-slate-600 mb-1">Username</label>
         <input type="text" id="username" value="admin" required class="w-full border border-slate-300 rounded-xl p-3 text-sm">
       </div>
-
       <div>
         <label class="block text-xs font-semibold text-slate-600 mb-1">Password</label>
         <input type="password" id="password" value="123" required class="w-full border border-slate-300 rounded-xl p-3 text-sm">
       </div>
-
-      <button type="submit" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3.5 rounded-xl shadow-md transition">
-        Sign In to Portal
-      </button>
-
+      <button type="submit" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3.5 rounded-xl shadow-md transition">Sign In to Portal</button>
       <div class="bg-slate-50 p-3 rounded-xl border text-[11px] text-slate-500 space-y-1">
         <p class="font-bold text-slate-700">Demo Accounts (Password: 123):</p>
         <p>• <b>Admin:</b> <code>admin</code> (can log in as Admin or Staff)</p>
@@ -60,103 +54,79 @@
       <div class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2 rounded-xl text-[11px] font-medium">
         Public registration creates a <b>Customer</b> account. Staff and Admin accounts are created by an Admin.
       </div>
-
       <div>
         <label class="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
         <input type="text" id="reg-name" required placeholder="e.g. Juan Dela Cruz" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm">
       </div>
-
       <div>
         <label class="block text-xs font-semibold text-slate-600 mb-1">Contact Number</label>
         <input type="tel" id="reg-contact" required placeholder="e.g. 09171234567" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm">
       </div>
-
       <div>
         <label class="block text-xs font-semibold text-slate-600 mb-1">Username</label>
         <input type="text" id="reg-username" required placeholder="Choose a username" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm">
       </div>
-
       <div>
         <label class="block text-xs font-semibold text-slate-600 mb-1">Password</label>
         <input type="password" id="reg-password" required placeholder="Create a password" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm">
       </div>
-
-      <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md transition">
-        Create Customer Account
-      </button>
+      <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md transition">Create Customer Account</button>
     </form>
   </div>
 
   <script src="app.js"></script>
   <script>
     lucide.createIcons();
+    const PORTAL_ROUTES = { Admin: 'admin.html', Staff: 'delivery.html', Customer: 'customer.html' };
 
     function switchAuthMode(mode) {
-      const loginForm = document.getElementById('login-form');
-      const regForm = document.getElementById('register-form');
-      const tabLogin = document.getElementById('tab-login');
-      const tabReg = document.getElementById('tab-register');
-
-      if (mode === 'login') {
-        loginForm.classList.remove('hidden');
-        regForm.classList.add('hidden');
-        tabLogin.className = 'py-2 rounded-lg bg-white text-amber-700 shadow-sm';
-        tabReg.className = 'py-2 rounded-lg text-slate-500';
-      } else {
-        loginForm.classList.add('hidden');
-        regForm.classList.remove('hidden');
-        tabReg.className = 'py-2 rounded-lg bg-white text-emerald-700 shadow-sm';
-        tabLogin.className = 'py-2 rounded-lg text-slate-500';
-      }
+      const isLogin = mode === 'login';
+      document.getElementById('login-form').classList.toggle('hidden', !isLogin);
+      document.getElementById('register-form').classList.toggle('hidden', isLogin);
+      document.getElementById('tab-login').className = isLogin ? 'py-2 rounded-lg bg-white text-amber-700 shadow-sm' : 'py-2 rounded-lg text-slate-500';
+      document.getElementById('tab-register').className = !isLogin ? 'py-2 rounded-lg bg-white text-emerald-700 shadow-sm' : 'py-2 rounded-lg text-slate-500';
     }
 
     function autofillDemo() {
-      const role = document.getElementById('role-select').value;
-      document.getElementById('username').value = role.toLowerCase();
+      document.getElementById('username').value = document.getElementById('role-select').value.toLowerCase();
       document.getElementById('password').value = '123';
     }
 
     async function handleLogin(e) {
       e.preventDefault();
-      const role = document.getElementById('role-select').value;
-      const username = document.getElementById('username').value;
-      const password = document.getElementById('password').value;
-
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, role })
-      });
-
-      const data = await res.json();
-      if (!res.ok) return alert(data.error || 'Login failed');
-
-      CountingCornApp.setSession(data);
-      if (data.role === 'Admin') window.location.href = 'admin.html';
-      else if (data.role === 'Staff') window.location.href = 'delivery.html';
-      else window.location.href = 'customer.html';
+      try {
+        const data = await CountingCornApp.api('/api/login', {
+          method: 'POST',
+          body: {
+            role: document.getElementById('role-select').value,
+            username: document.getElementById('username').value,
+            password: document.getElementById('password').value
+          }
+        });
+        CountingCornApp.setSession(data);
+        window.location.href = PORTAL_ROUTES[data.role];
+      } catch (err) {
+        alert(err.message);
+      }
     }
 
     async function handleRegister(e) {
       e.preventDefault();
-      const payload = {
-        name: document.getElementById('reg-name').value,
-        contactNumber: document.getElementById('reg-contact').value,
-        username: document.getElementById('reg-username').value,
-        password: document.getElementById('reg-password').value
-      };
-
-      const res = await fetch('/api/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await res.json();
-      if (!res.ok) return alert(data.error || 'Registration failed');
-
-      CountingCornApp.setSession(data);
-      window.location.href = 'customer.html';
+      try {
+        const data = await CountingCornApp.api('/api/register', {
+          method: 'POST',
+          body: {
+            name: document.getElementById('reg-name').value,
+            contactNumber: document.getElementById('reg-contact').value,
+            username: document.getElementById('reg-username').value,
+            password: document.getElementById('reg-password').value
+          }
+        });
+        CountingCornApp.setSession(data);
+        window.location.href = 'customer.html';
+      } catch (err) {
+        alert(err.message);
+      }
     }
   </script>
 </body>
