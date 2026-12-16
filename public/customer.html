@@ -53,7 +53,7 @@
     </div>
   </main>
 
-  <div id="cart-modal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex justify-end">
+  <div id="cart-modal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[1100] flex justify-end">
     <div class="bg-white w-full max-w-md h-full shadow-2xl p-6 flex flex-col justify-between overflow-y-auto">
       <div>
         <div class="flex justify-between items-center border-b pb-4">
@@ -83,12 +83,12 @@
           <span>Calculated Total:</span>
           <span id="cart-total-price">₱0.00</span>
         </div>
-        <button id="place-order-btn" onclick="submitOrder()" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3.5 rounded-xl">Confirm & Place Order</button>
+        <button onclick="submitOrder()" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3.5 rounded-xl">Confirm & Place Order</button>
       </div>
     </div>
   </div>
 
-  <div id="cancel-modal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+  <div id="cancel-modal" class="hidden fixed inset-0 bg-slate-900/60 z-[1100] flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
       <div class="flex justify-between items-center border-b pb-3">
         <h3 class="font-bold text-lg text-red-700">Cancel Order</h3>
@@ -96,32 +96,7 @@
       </div>
       <p class="text-xs text-slate-500">Please tell us why you are cancelling this order:</p>
       <form onsubmit="confirmCancelOrder(event)" class="space-y-3">
-        <div class="space-y-2 text-sm">
-          <label class="flex items-center gap-2 p-2.5 border rounded-xl cursor-pointer hover:bg-slate-50">
-            <input type="radio" name="cancel-reason" value="Changed my mind" required onchange="toggleOtherCancelInput(false)">
-            <span>Changed my mind</span>
-          </label>
-          <label class="flex items-center gap-2 p-2.5 border rounded-xl cursor-pointer hover:bg-slate-50">
-            <input type="radio" name="cancel-reason" value="Ordered by mistake" onchange="toggleOtherCancelInput(false)">
-            <span>Ordered by mistake</span>
-          </label>
-          <label class="flex items-center gap-2 p-2.5 border rounded-xl cursor-pointer hover:bg-slate-50">
-            <input type="radio" name="cancel-reason" value="Need to modify order items or address" onchange="toggleOtherCancelInput(false)">
-            <span>Need to modify order items or address</span>
-          </label>
-          <label class="flex items-center gap-2 p-2.5 border rounded-xl cursor-pointer hover:bg-slate-50">
-            <input type="radio" name="cancel-reason" value="Delivery taking too long" onchange="toggleOtherCancelInput(false)">
-            <span>Delivery taking too long</span>
-          </label>
-          <label class="flex items-center gap-2 p-2.5 border rounded-xl cursor-pointer hover:bg-slate-50">
-            <input type="radio" name="cancel-reason" value="Found a better price elsewhere" onchange="toggleOtherCancelInput(false)">
-            <span>Found a better price elsewhere</span>
-          </label>
-          <label class="flex items-center gap-2 p-2.5 border rounded-xl cursor-pointer hover:bg-slate-50">
-            <input type="radio" name="cancel-reason" value="Other" onchange="toggleOtherCancelInput(true)">
-            <span>Other reason</span>
-          </label>
-        </div>
+        <div id="cancel-reasons-list" class="space-y-2 text-sm"></div>
         <input type="text" id="cancel-other-text" class="hidden w-full border rounded-xl p-2.5 text-sm" placeholder="Please specify your reason...">
         <div class="flex gap-2 pt-2">
           <button type="button" onclick="closeCancelModal()" class="w-1/2 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl text-sm font-semibold">Keep Order</button>
@@ -131,7 +106,7 @@
     </div>
   </div>
 
-  <div id="receipt-modal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+  <div id="receipt-modal" class="hidden fixed inset-0 bg-slate-900/60 z-[1100] flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4 font-mono text-sm">
       <div class="text-center border-b pb-3">
         <h3 class="font-bold text-lg">COUNTING CORN</h3>
@@ -142,86 +117,71 @@
     </div>
   </div>
 
-  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl"><span id="toast-msg">Notification</span></div>
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-[1200] bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl"><span id="toast-msg">Notification</span></div>
 
   <script src="app.js"></script>
   <script>
     const user = CountingCornApp.requireAuth('Customer');
     document.getElementById('user-role-badge').innerText = `Logged in as: ${user.name} (${user.role})`;
-    if (user.contactNumber) {
-      document.getElementById('cust-contact-input').value = user.contactNumber;
-    }
+    if (user.contactNumber) document.getElementById('cust-contact-input').value = user.contactNumber;
 
-    let catalogData = [];
-    let ordersData = [];
-    let cart = [];
-    let orderToCancelId = null;
+    const CANCEL_REASONS = [
+      'Changed my mind',
+      'Ordered by mistake',
+      'Need to modify order items or address',
+      'Delivery taking too long',
+      'Found a better price elsewhere',
+      'Other'
+    ];
+    const WATER_TYPES = new Set(['sea', 'ocean', 'bay', 'strait', 'coastline', 'water', 'river', 'lake', 'reservoir', 'reef']);
+
+    let catalogData = [], ordersData = [], cart = [];
+    let orderToCancelId = null, hasValidLandPin = false, isCheckingPin = false;
     let selectedCoords = { lat: 8.4772, lng: 124.6459 };
-    let hasValidLandPin = false;
-    let isCheckingPin = false;
     let customerMap, customerMarker;
 
     document.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();
+      document.getElementById('cancel-reasons-list').innerHTML = CANCEL_REASONS.map((r, idx) => `
+        <label class="flex items-center gap-2 p-2.5 border rounded-xl cursor-pointer hover:bg-slate-50">
+          <input type="radio" name="cancel-reason" value="${r}" ${idx === 0 ? 'required' : ''} onchange="toggleOtherCancelInput(${r === 'Other'})">
+          <span>${r === 'Other' ? 'Other reason' : r}</span>
+        </label>
+      `).join('');
       loadPortalData();
     });
 
-    function isInsideServiceBounds(lat, lng) {
-      if (lat < 8.30 || lat > 8.65 || lng < 124.45 || lng > 124.85) return false;
-      if (lat > 8.505 && lng > 124.56 && lng < 124.73) return false;
-      return true;
+    function setPinStatus(valid, text, color = 'red') {
+      hasValidLandPin = valid;
+      const badge = document.getElementById('pin-status-badge');
+      badge.className = `text-[11px] font-semibold text-${color}-600`;
+      badge.innerText = text;
     }
 
     async function verifyLandLocation(lat, lng) {
-      const badge = document.getElementById('pin-status-badge');
-      hasValidLandPin = false;
-
-      if (!isInsideServiceBounds(lat, lng)) {
-        badge.className = 'text-[11px] font-semibold text-red-600';
-        badge.innerText = 'Invalid: Ocean / outside service area';
-        return;
-      }
+      const inBounds = lat >= 8.30 && lat <= 8.65 && lng >= 124.45 && lng <= 124.85 && !(lat > 8.505 && lng > 124.56 && lng < 124.73);
+      if (!inBounds) return setPinStatus(false, 'Invalid: Ocean / outside service area');
 
       isCheckingPin = true;
-      badge.className = 'text-[11px] font-semibold text-amber-600';
-      badge.innerText = 'Checking land location...';
-
+      setPinStatus(false, 'Checking land location...', 'amber');
       try {
         const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
         const data = await res.json();
-
-        const waterCategories = ['water', 'waterway', 'natural'];
-        const waterTypes = ['sea', 'ocean', 'bay', 'strait', 'coastline', 'water', 'river', 'lake', 'reservoir', 'reef'];
-
-        const isWater = !data || data.error ||
-          (waterCategories.includes(data.category) && waterTypes.includes(data.type)) ||
-          waterTypes.includes(data.addresstype);
-
-        if (isWater) {
-          hasValidLandPin = false;
-          badge.className = 'text-[11px] font-semibold text-red-600';
-          badge.innerText = 'Invalid: Cannot pin ocean or water';
-        } else {
-          hasValidLandPin = true;
-          badge.className = 'text-[11px] font-semibold text-emerald-600';
-          badge.innerText = `Valid land pin (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
-        }
-      } catch (err) {
-        hasValidLandPin = true;
-        badge.className = 'text-[11px] font-semibold text-emerald-600';
-        badge.innerText = `Valid pin (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+        const isWater = !data || data.error || WATER_TYPES.has(data.type) || WATER_TYPES.has(data.addresstype);
+        isWater
+          ? setPinStatus(false, 'Invalid: Cannot pin ocean or water')
+          : setPinStatus(true, `Valid land pin (${lat.toFixed(4)}, ${lng.toFixed(4)})`, 'emerald');
+      } catch {
+        setPinStatus(true, `Valid pin (${lat.toFixed(4)}, ${lng.toFixed(4)})`, 'emerald');
       } finally {
         isCheckingPin = false;
       }
     }
 
     async function loadPortalData() {
-      const res = await fetch(`/api/state?customerId=${encodeURIComponent(user.id || '')}&customerName=${encodeURIComponent(user.name)}`);
-      const data = await res.json();
+      const data = await CountingCornApp.fetchState(`?customerId=${encodeURIComponent(user.id || '')}&customerName=${encodeURIComponent(user.name)}`);
       catalogData = data.catalog;
-      ordersData = data.orders.filter(o =>
-        (user.id && o.customerId === user.id) || o.customerName === user.name
-      );
+      ordersData = data.orders.filter(o => (user.id && o.customerId === user.id) || o.customerName === user.name);
 
       document.getElementById('customer-catalog').innerHTML = catalogData.map(p => `
         <div class="bg-white rounded-2xl border p-5 shadow-sm flex flex-col justify-between">
@@ -234,10 +194,8 @@
             </div>
           </div>
           <div class="mt-4 flex gap-2">
-            <input type="number" id="qty-input-${p._id}" value="1" min="1" max="${p.availableStock}" ${p.availableStock === 0 ? 'disabled' : ''} class="w-20 border rounded-xl px-2.5 py-2 text-sm font-bold text-center" placeholder="kg">
-            <button onclick="addToCart('${p._id}')" ${p.availableStock === 0 ? 'disabled' : ''} class="flex-1 bg-slate-900 hover:bg-amber-600 text-white font-medium py-2.5 rounded-xl text-sm disabled:bg-slate-300">
-              Add to Order
-            </button>
+            <input type="number" id="qty-input-${p._id}" value="1" min="1" max="${p.availableStock}" ${p.availableStock === 0 ? 'disabled' : ''} class="w-20 border rounded-xl px-2.5 py-2 text-sm font-bold text-center">
+            <button onclick="addToCart('${p._id}')" ${p.availableStock === 0 ? 'disabled' : ''} class="flex-1 bg-slate-900 hover:bg-amber-600 text-white font-medium py-2.5 rounded-xl text-sm disabled:bg-slate-300">Add to Order</button>
           </div>
         </div>
       `).join('');
@@ -255,9 +213,7 @@
             </td>
             <td class="p-3 text-right space-x-1">
               <button onclick="viewReceipt('${o._id}')" class="text-xs bg-amber-100 text-amber-800 px-3 py-1 rounded-lg font-semibold">View Receipt</button>
-              ${o.status === 'Pending' ? `
-                <button onclick="openCancelModal('${o._id}')" class="text-xs bg-red-100 text-red-700 hover:bg-red-200 px-3 py-1 rounded-lg font-semibold">Cancel</button>
-              ` : ''}
+              ${o.status === 'Pending' ? `<button onclick="openCancelModal('${o._id}')" class="text-xs bg-red-100 text-red-700 hover:bg-red-200 px-3 py-1 rounded-lg font-semibold">Cancel</button>` : ''}
             </td>
           </tr>
         `).join('');
@@ -266,9 +222,8 @@
     function openCancelModal(orderId) {
       orderToCancelId = orderId;
       document.querySelectorAll('input[name="cancel-reason"]').forEach(r => r.checked = false);
-      const otherInput = document.getElementById('cancel-other-text');
-      otherInput.value = '';
-      otherInput.classList.add('hidden');
+      toggleOtherCancelInput(false);
+      document.getElementById('cancel-other-text').value = '';
       document.getElementById('cancel-modal').classList.remove('hidden');
     }
 
@@ -278,68 +233,52 @@
     }
 
     function toggleOtherCancelInput(show) {
-      const otherInput = document.getElementById('cancel-other-text');
-      if (show) {
-        otherInput.classList.remove('hidden');
-        otherInput.required = true;
-      } else {
-        otherInput.classList.add('hidden');
-        otherInput.required = false;
-      }
+      const input = document.getElementById('cancel-other-text');
+      input.classList.toggle('hidden', !show);
+      input.required = show;
     }
 
     async function confirmCancelOrder(e) {
       e.preventDefault();
-      if (!orderToCancelId) return;
-      const selectedRadio = document.querySelector('input[name="cancel-reason"]:checked');
-      if (!selectedRadio) return;
+      const selected = document.querySelector('input[name="cancel-reason"]:checked');
+      if (!orderToCancelId || !selected) return;
 
-      let reason = selectedRadio.value;
-      if (reason === 'Other') {
-        reason = document.getElementById('cancel-other-text').value.trim() || 'Other';
-      }
+      const cancelReason = selected.value === 'Other'
+        ? (document.getElementById('cancel-other-text').value.trim() || 'Other')
+        : selected.value;
 
-      const res = await fetch(`/api/orders/${orderToCancelId}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'Cancelled', cancelReason: reason })
-      });
-
-      if (res.ok) {
+      try {
+        await CountingCornApp.api(`/api/orders/${orderToCancelId}/status`, {
+          method: 'PUT',
+          body: { status: 'Cancelled', cancelReason }
+        });
         closeCancelModal();
         await loadPortalData();
         CountingCornApp.showToast('Order cancelled and feedback recorded.');
-      } else {
-        const errData = await res.json();
+      } catch (err) {
         closeCancelModal();
         await loadPortalData();
-        alert(errData.error || 'This order can no longer be cancelled because it has already been confirmed by Admin.');
+        alert(err.message);
       }
     }
 
     function addToCart(id) {
       const product = catalogData.find(p => p._id === id);
-      const qtyInput = document.getElementById(`qty-input-${id}`);
-      const addQty = Math.max(1, parseInt(qtyInput ? qtyInput.value : 1, 10) || 1);
-
-      if (addQty > product.availableStock) {
-        return alert(`Only ${product.availableStock} kg available in stock.`);
-      }
+      const addQty = Math.max(1, parseInt(document.getElementById(`qty-input-${id}`)?.value || 1, 10));
+      if (addQty > product.availableStock) return alert(`Only ${product.availableStock} kg available in stock.`);
 
       const existing = cart.find(c => c.cornTypeId === id);
-      if (existing) {
-        existing.qty = Math.min(product.availableStock, existing.qty + addQty);
-      } else {
-        cart.push({ cornTypeId: product._id, name: product.name, price: product.currentPrice, qty: addQty, max: product.availableStock });
-      }
+      if (existing) existing.qty = Math.min(product.availableStock, existing.qty + addQty);
+      else cart.push({ cornTypeId: product._id, name: product.name, price: product.currentPrice, qty: addQty, max: product.availableStock });
+
       updateCartUI();
       CountingCornApp.showToast(`Added ${addQty} kg of ${product.name} to cart.`);
     }
 
     function updateCartUI() {
       document.getElementById('cart-count').innerText = cart.reduce((sum, i) => sum + i.qty, 0);
-      document.getElementById('cart-items').innerHTML = cart.length === 0 
-        ? `<p class="text-slate-400 text-sm text-center py-6">Your cart is empty.</p>` 
+      document.getElementById('cart-items').innerHTML = cart.length === 0
+        ? `<p class="text-slate-400 text-sm text-center py-6">Your cart is empty.</p>`
         : cart.map(i => `
           <div class="py-3 flex justify-between items-center gap-2">
             <div>
@@ -347,116 +286,68 @@
               <p class="text-xs text-slate-500">₱${i.price} x ${i.qty} kg = ₱${(i.price * i.qty).toFixed(2)}</p>
             </div>
             <div class="flex items-center space-x-1">
-              <input type="number" min="1" max="${i.max}" value="${i.qty}" onchange="setExactQty('${i.cornTypeId}', this.value)" class="w-16 border rounded-lg px-2 py-1 text-sm font-bold text-center">
-              <button onclick="removeFromCart('${i.cornTypeId}')" class="text-xs text-red-500 hover:text-red-700 px-1.5 py-1">Remove</button>
+              <input type="number" min="1" max="${i.max}" value="${i.qty}" onchange="setCartQty('${i.cornTypeId}', this.value)" class="w-16 border rounded-lg px-2 py-1 text-sm font-bold text-center">
+              <button onclick="setCartQty('${i.cornTypeId}', 0)" class="text-xs text-red-500 hover:text-red-700 px-1.5 py-1">Remove</button>
             </div>
           </div>
         `).join('');
-
-      const total = cart.reduce((sum, i) => sum + (i.price * i.qty), 0);
-      document.getElementById('cart-total-price').innerText = `₱${total.toFixed(2)}`;
+      document.getElementById('cart-total-price').innerText = `₱${cart.reduce((sum, i) => sum + i.price * i.qty, 0).toFixed(2)}`;
     }
 
-    function setExactQty(id, val) {
-      const item = cart.find(i => i.cornTypeId === id);
-      if (!item) return;
+    function setCartQty(id, val) {
       const parsed = parseInt(val, 10);
-      if (!parsed || parsed <= 0) {
-        cart = cart.filter(i => i.cornTypeId !== id);
-      } else {
-        item.qty = Math.min(item.max, parsed);
+      if (!parsed || parsed <= 0) cart = cart.filter(i => i.cornTypeId !== id);
+      else {
+        const item = cart.find(i => i.cornTypeId === id);
+        if (item) item.qty = Math.min(item.max, parsed);
       }
-      updateCartUI();
-    }
-
-    function removeFromCart(id) {
-      cart = cart.filter(i => i.cornTypeId !== id);
       updateCartUI();
     }
 
     function toggleCartModal(show) {
       const modal = document.getElementById('cart-modal');
-      if (show) {
-        modal.classList.remove('hidden');
-        setTimeout(() => {
-          if (!customerMap) {
-            const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-              maxZoom: 19,
-              attribution: '&copy; OpenStreetMap'
-            });
-            const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-              maxZoom: 19,
-              attribution: '&copy; Esri'
-            });
+      modal.classList.toggle('hidden', !show);
+      if (!show) return;
 
-            customerMap = L.map('delivery-map', {
-              center: [selectedCoords.lat, selectedCoords.lng],
-              zoom: 14,
-              layers: [streetLayer]
-            });
+      setTimeout(() => {
+        if (!customerMap) {
+          customerMap = CountingCornApp.initDualLayerMap('delivery-map', [selectedCoords.lat, selectedCoords.lng], 14);
+          customerMarker = L.marker([selectedCoords.lat, selectedCoords.lng], { draggable: true }).addTo(customerMap);
 
-            L.control.layers({ 'Street': streetLayer, 'Satellite': satelliteLayer }).addTo(customerMap);
-
-            customerMarker = L.marker([selectedCoords.lat, selectedCoords.lng], { draggable: true }).addTo(customerMap);
-
-            customerMap.on('click', (e) => {
-              customerMarker.setLatLng(e.latlng);
-              selectedCoords = { lat: e.latlng.lat, lng: e.latlng.lng };
-              verifyLandLocation(e.latlng.lat, e.latlng.lng);
-            });
-
-            customerMarker.on('dragend', () => {
-              const pos = customerMarker.getLatLng();
-              selectedCoords = { lat: pos.lat, lng: pos.lng };
-              verifyLandLocation(pos.lat, pos.lng);
-            });
-          }
-          customerMap.invalidateSize();
-        }, 250);
-      } else {
-        modal.classList.add('hidden');
-      }
+          const onPinMove = ({ lat, lng }) => {
+            selectedCoords = { lat, lng };
+            verifyLandLocation(lat, lng);
+          };
+          customerMap.on('click', e => { customerMarker.setLatLng(e.latlng); onPinMove(e.latlng); });
+          customerMarker.on('dragend', () => onPinMove(customerMarker.getLatLng()));
+        }
+        customerMap.invalidateSize();
+      }, 250);
     }
 
     async function submitOrder() {
-      if (cart.length === 0) return alert('Your cart is empty!');
+      if (!cart.length) return alert('Your cart is empty!');
       if (isCheckingPin) return alert('Please wait a second while we verify your map pin location.');
-
       const contactNumber = document.getElementById('cust-contact-input').value.trim();
-      if (!contactNumber) return alert('Please enter your contact number so the driver can reach you.');
-
       const address = document.getElementById('cust-address-input').value.trim();
+      if (!contactNumber) return alert('Please enter your contact number so the driver can reach you.');
       if (!address) return alert('Please enter your delivery address landmark.');
+      if (!hasValidLandPin) return alert('Please pin a valid land location on the map.');
 
-      if (!hasValidLandPin) {
-        return alert('Please pin a valid land location on the map (pins in the ocean or outside our service area are not allowed).');
+      try {
+        const createdOrder = await CountingCornApp.api('/api/orders', {
+          method: 'POST',
+          body: { customerId: user.id, customerName: user.name, contactNumber, items: cart, address, ...selectedCoords }
+        });
+        cart = [];
+        setPinStatus(false, 'Not pinned yet');
+        updateCartUI();
+        toggleCartModal(false);
+        await loadPortalData();
+        showReceiptModal(createdOrder);
+      } catch (err) {
+        alert(err.message);
       }
-
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerId: user.id,
-          customerName: user.name,
-          contactNumber,
-          items: cart,
-          address,
-          lat: selectedCoords.lat,
-          lng: selectedCoords.lng
-        })
-      });
-
-      const createdOrder = await res.json();
-      if (!res.ok) return alert(createdOrder.error || 'Failed to place order');
-
-      cart = [];
-      hasValidLandPin = false;
-      document.getElementById('pin-status-badge').className = 'text-[11px] font-semibold text-red-600';
-      document.getElementById('pin-status-badge').innerText = 'Not pinned yet';
-      updateCartUI();
-      toggleCartModal(false);
-      await loadPortalData();
-      showReceiptModal(createdOrder);
     }
 
     function viewReceipt(orderId) {
@@ -465,20 +356,7 @@
     }
 
     function showReceiptModal(o) {
-      document.getElementById('receipt-content').innerHTML = `
-        <p><b>Receipt #:</b> ${o.receiptNumber}</p>
-        <p><b>Order ID:</b> ${o.orderId}</p>
-        <p><b>Customer:</b> ${o.customerName}</p>
-        <p><b>Contact #:</b> ${o.contactNumber || 'N/A'}</p>
-        <p><b>Address:</b> ${o.address}</p>
-        <p><b>Date:</b> ${new Date(o.createdAt).toLocaleString()}</p>
-        <p><b>Status:</b> ${o.status} (${o.paymentStatus})</p>
-        ${o.status === 'Cancelled' && o.cancelReason ? `<p class="text-red-600"><b>Cancel Reason:</b> ${o.cancelReason}</p>` : ''}
-        <hr class="my-2">
-        ${o.items.map(i => `<div class="flex justify-between"><span>${i.name} (${i.qty}kg @ ₱${i.price})</span><span>₱${i.subtotal.toFixed(2)}</span></div>`).join('')}
-        <hr class="my-2">
-        <div class="flex justify-between font-bold text-sm"><span>TOTAL:</span><span>₱${o.totalAmount.toFixed(2)}</span></div>
-      `;
+      document.getElementById('receipt-content').innerHTML = CountingCornApp.renderReceiptHTML(o);
       document.getElementById('receipt-modal').classList.remove('hidden');
     }
   </script>
