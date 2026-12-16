@@ -465,6 +465,11 @@ app.put('/api/orders/:id/claim', async (req, res) => {
     return res.status(400).json({ error: 'Invalid driver ID' });
   }
 
+  const driverAccount = await User.findById(validDriverId);
+  if (!driverAccount || driverAccount.role !== 'Staff') {
+    return res.status(403).json({ error: 'Only delivery Staff accounts can claim orders for delivery.' });
+  }
+
   const claimedOrder = await Order.findOneAndUpdate(
     {
       _id: req.params.id,
