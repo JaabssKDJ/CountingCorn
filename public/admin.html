@@ -241,7 +241,7 @@
     </div>
   </main>
 
-  <div id="sales-report-modal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+  <div id="sales-report-modal" class="hidden fixed inset-0 bg-slate-900/60 z-[1100] flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-sm">
       <div class="flex justify-between items-center border-b pb-3">
         <div>
@@ -255,7 +255,7 @@
     </div>
   </div>
 
-  <div id="admin-receipt-modal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+  <div id="admin-receipt-modal" class="hidden fixed inset-0 bg-slate-900/60 z-[1100] flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4 font-mono text-sm">
       <div class="text-center border-b pb-3">
         <h3 class="font-bold text-lg">COUNTING CORN</h3>
@@ -266,17 +266,13 @@
     </div>
   </div>
 
-  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl">
-    <span id="toast-msg">Notification</span>
-  </div>
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-[1200] bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl"><span id="toast-msg">Notification</span></div>
 
   <script src="app.js"></script>
   <script>
     const user = CountingCornApp.requireAuth('Admin');
     document.getElementById('user-role-badge').innerText = `Logged in as: ${user.name} (${user.role})`;
-    let ordersCache = [];
-    let salesReportsCache = { daily: [], monthly: [] };
-    let activeReportTab = 'daily';
+    let ordersCache = [], salesReportsCache = { daily: [], monthly: [] }, activeReportTab = 'daily';
 
     document.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();
@@ -288,16 +284,12 @@
       ordersCache = data.orders;
       salesReportsCache = data.salesReports || { daily: [], monthly: [] };
 
-      const completedOrders = data.orders.filter(o => o.status === 'Completed');
-      const totalRev = completedOrders.reduce((sum, o) => sum + o.totalAmount, 0);
-      const totalStock = data.batches.reduce((sum, b) => sum + b.sellableQty, 0);
-      const totalSpoilage = data.batches.reduce((sum, b) => sum + b.spoiledQty, 0);
-
-      document.getElementById('stat-revenue').innerText = `₱${totalRev.toFixed(2)}`;
-      document.getElementById('stat-sales').innerText = completedOrders.length;
+      const completed = data.orders.filter(o => o.status === 'Completed');
+      document.getElementById('stat-revenue').innerText = `₱${completed.reduce((s, o) => s + o.totalAmount, 0).toFixed(2)}`;
+      document.getElementById('stat-sales').innerText = completed.length;
       document.getElementById('stat-orders').innerText = data.orders.length;
-      document.getElementById('stat-stock').innerText = `${totalStock} kg`;
-      document.getElementById('stat-spoilage').innerText = `${totalSpoilage} kg`;
+      document.getElementById('stat-stock').innerText = `${data.batches.reduce((s, b) => s + b.sellableQty, 0)} kg`;
+      document.getElementById('stat-spoilage').innerText = `${data.batches.reduce((s, b) => s + b.spoiledQty, 0)} kg`;
 
       renderSalesReportTable();
 
@@ -313,35 +305,20 @@
         </tr>
       `).join('');
 
-      const allPriceLogs = [];
-      data.catalog.forEach(c => {
-        if (c.priceHistory && c.priceHistory.length > 0) {
-          c.priceHistory.forEach(h => {
-            allPriceLogs.push({
-              cornName: c.name,
-              previousPrice: h.previousPrice,
-              updatedPrice: h.updatedPrice,
-              updatedAt: new Date(h.updatedAt)
-            });
-          });
-        }
-      });
-      allPriceLogs.sort((a, b) => b.updatedAt - a.updatedAt);
+      const allPriceLogs = data.catalog
+        .flatMap(c => (c.priceHistory || []).map(h => ({ ...h, cornName: c.name, updatedAt: new Date(h.updatedAt) })))
+        .sort((a, b) => b.updatedAt - a.updatedAt);
 
-      document.getElementById('price-history-table').innerHTML = allPriceLogs.length === 0
+      document.getElementById('price-history-table').innerHTML = !allPriceLogs.length
         ? `<tr><td colspan="4" class="p-4 text-center text-xs text-slate-400">No price updates logged yet.</td></tr>`
-        : allPriceLogs.map(log => {
-            const formattedDate = log.updatedAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' +
-              log.updatedAt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-            return `
-              <tr class="border-b">
-                <td class="p-3 text-slate-500">${formattedDate}</td>
-                <td class="p-3 font-bold text-slate-900">${log.cornName}</td>
-                <td class="p-3 text-slate-500">₱${Number(log.previousPrice).toFixed(2)}</td>
-                <td class="p-3 font-bold text-emerald-600">₱${Number(log.updatedPrice).toFixed(2)}</td>
-              </tr>
-            `;
-          }).join('');
+        : allPriceLogs.map(log => `
+          <tr class="border-b">
+            <td class="p-3 text-slate-500">${log.updatedAt.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+            <td class="p-3 font-bold text-slate-900">${log.cornName}</td>
+            <td class="p-3 text-slate-500">₱${Number(log.previousPrice).toFixed(2)}</td>
+            <td class="p-3 font-bold text-emerald-600">₱${Number(log.updatedPrice).toFixed(2)}</td>
+          </tr>
+        `).join('');
 
       document.getElementById('batch-corn-select').innerHTML = data.catalog.map(c => `<option value="${c._id}">${c.name}</option>`).join('');
       document.getElementById('spoilage-batch-select').innerHTML = data.batches.map(b => `<option value="${b._id}">${b.batchCode} - ${b.cornName} (${b.sellableQty} kg sellable)</option>`).join('');
@@ -379,8 +356,7 @@
         </tr>
       `).join('');
 
-      const internalUsers = data.internalUsers || [];
-      document.getElementById('internal-users-table').innerHTML = internalUsers.map(u => `
+      document.getElementById('internal-users-table').innerHTML = (data.internalUsers || []).map(u => `
         <tr class="border-b">
           <td class="p-3 font-bold">${u.name}</td>
           <td class="p-3 text-slate-600"><code>${u.username}</code></td>
@@ -390,114 +366,128 @@
       `).join('');
     }
 
-    async function createInternalAccount(e) {
+    async function runAction(url, method, body, toastMsg, formToReset = null) {
+      try {
+        const res = await CountingCornApp.api(url, { method, body });
+        if (formToReset) formToReset.reset();
+        await refreshDashboard();
+        CountingCornApp.showToast(typeof toastMsg === 'function' ? toastMsg(res) : toastMsg);
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    const createInternalAccount = e => {
       e.preventDefault();
-      const payload = {
+      runAction('/api/admin/users', 'POST', {
         creatorRole: user.actualRole || user.role,
         name: document.getElementById('staff-name').value,
         contactNumber: document.getElementById('staff-contact').value,
         role: document.getElementById('staff-role').value,
         username: document.getElementById('staff-username').value,
         password: document.getElementById('staff-password').value
-      };
+      }, d => `Created ${d.role} account for ${d.name}!`, e.target);
+    };
 
-      const res = await fetch('/api/admin/users', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+    const addCornType = e => {
+      e.preventDefault();
+      runAction('/api/corn-types', 'POST', {
+        name: document.getElementById('new-corn-name').value,
+        currentPrice: document.getElementById('new-corn-price').value
+      }, 'New corn variety added!', e.target);
+    };
 
-      const data = await res.json();
-      if (!res.ok) return alert(data.error || 'Could not create account');
+    const updateCornPrice = id => {
+      const newPrice = document.getElementById(`price-input-${id}`).value;
+      if (newPrice) runAction(`/api/corn-types/${id}/price`, 'PUT', { newPrice }, 'Price updated & history logged!');
+    };
 
-      e.target.reset();
-      refreshDashboard();
-      CountingCornApp.showToast(`Created ${data.role} account for ${data.name}!`);
-    }
+    const createHarvestBatch = e => {
+      e.preventDefault();
+      runAction('/api/batches', 'POST', {
+        cornTypeId: document.getElementById('batch-corn-select').value,
+        initialQty: document.getElementById('batch-qty').value
+      }, 'Harvest batch recorded!', e.target);
+    };
+
+    const addNewReason = () => {
+      const reason = prompt('Enter new spoilage reason:');
+      if (reason) runAction('/api/spoilage-reasons', 'POST', { reason }, 'New spoilage reason added!');
+    };
+
+    const logBatchSpoilage = e => {
+      e.preventDefault();
+      runAction('/api/spoilage', 'POST', {
+        batchId: document.getElementById('spoilage-batch-select').value,
+        qty: document.getElementById('spoilage-qty').value,
+        reason: document.getElementById('spoilage-reason-select').value
+      }, 'Batch spoilage recorded!', e.target);
+    };
+
+    const changeOrderStatus = (id, status) =>
+      runAction(`/api/orders/${id}/status`, 'PUT', { status, actorRole: user.role }, `Order marked as ${status}. Driver & sales reports updated!`);
 
     function switchReportTab(tab) {
       activeReportTab = tab;
-      const dailyBtn = document.getElementById('btn-report-daily');
-      const monthlyBtn = document.getElementById('btn-report-monthly');
-      document.getElementById('report-period-header').innerText = tab === 'daily' ? 'Date' : 'Month';
-
-      if (tab === 'daily') {
-        dailyBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-600 text-white';
-        monthlyBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200';
-      } else {
-        monthlyBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-600 text-white';
-        dailyBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200';
-      }
+      const isDaily = tab === 'daily';
+      document.getElementById('report-period-header').innerText = isDaily ? 'Date' : 'Month';
+      document.getElementById('btn-report-daily').className = `px-3.5 py-1.5 rounded-xl text-xs font-bold ${isDaily ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
+      document.getElementById('btn-report-monthly').className = `px-3.5 py-1.5 rounded-xl text-xs font-bold ${!isDaily ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
       renderSalesReportTable();
     }
 
-    function formatPeriodLabel(periodType, periodKey) {
-      if (periodType === 'daily' || periodType === 'Daily') {
-        const d = new Date(periodKey + 'T00:00:00');
-        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-      }
-      const [y, m] = periodKey.split('-');
-      const d = new Date(Number(y), Number(m) - 1, 1);
-      return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    function formatPeriodLabel(type, key) {
+      if (type === 'daily') return new Date(`${key}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      const [y, m] = key.split('-');
+      return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     }
 
     function renderSalesReportTable() {
-      const rows = activeReportTab === 'daily' ? salesReportsCache.daily : salesReportsCache.monthly;
-      document.getElementById('sales-report-table').innerHTML = (!rows || rows.length === 0)
+      const rows = salesReportsCache[activeReportTab] || [];
+      document.getElementById('sales-report-table').innerHTML = !rows.length
         ? `<tr><td colspan="7" class="p-4 text-center text-xs text-slate-400">No sales or orders recorded yet.</td></tr>`
-        : rows.map(r => {
-            const label = formatPeriodLabel(activeReportTab, r.periodKey);
-            return `
-              <tr class="border-b">
-                <td class="p-3 font-bold text-slate-900">${label}</td>
-                <td class="p-3 font-semibold">${r.totalOrders}</td>
-                <td class="p-3 text-emerald-600 font-semibold">${r.completedOrders}</td>
-                <td class="p-3 text-red-600 font-semibold">${r.cancelledOrders}</td>
-                <td class="p-3">${r.totalKgSold} kg</td>
-                <td class="p-3 font-bold text-emerald-600">₱${Number(r.totalRevenue).toFixed(2)}</td>
-                <td class="p-3 text-right">
-                  <button onclick="viewSalesReportDetail('${activeReportTab}', '${r.periodKey}')" class="text-xs bg-amber-100 text-amber-800 hover:bg-amber-200 px-2.5 py-1 rounded font-semibold">View Report</button>
-                </td>
-              </tr>
-            `;
-          }).join('');
+        : rows.map(r => `
+          <tr class="border-b">
+            <td class="p-3 font-bold text-slate-900">${formatPeriodLabel(activeReportTab, r.periodKey)}</td>
+            <td class="p-3 font-semibold">${r.totalOrders}</td>
+            <td class="p-3 text-emerald-600 font-semibold">${r.completedOrders}</td>
+            <td class="p-3 text-red-600 font-semibold">${r.cancelledOrders}</td>
+            <td class="p-3">${r.totalKgSold} kg</td>
+            <td class="p-3 font-bold text-emerald-600">₱${Number(r.totalRevenue).toFixed(2)}</td>
+            <td class="p-3 text-right">
+              <button onclick="viewSalesReportDetail('${activeReportTab}', '${r.periodKey}')" class="text-xs bg-amber-100 text-amber-800 hover:bg-amber-200 px-2.5 py-1 rounded font-semibold">View Report</button>
+            </td>
+          </tr>
+        `).join('');
     }
 
     function viewSalesReportDetail(periodType, periodKey) {
-      const list = periodType === 'daily' ? salesReportsCache.daily : salesReportsCache.monthly;
-      const report = list.find(r => r.periodKey === periodKey);
+      const report = (salesReportsCache[periodType] || []).find(r => r.periodKey === periodKey);
       if (!report) return;
 
-      const label = formatPeriodLabel(periodType, periodKey);
-      document.getElementById('report-modal-subtitle').innerText = `${periodType === 'daily' ? 'Daily' : 'Monthly'} Summary — ${label}`;
-
-      const matchingCompletedOrders = ordersCache.filter(o => {
-        if (o.status !== 'Completed') return false;
+      document.getElementById('report-modal-subtitle').innerText = `${periodType === 'daily' ? 'Daily' : 'Monthly'} Summary — ${formatPeriodLabel(periodType, periodKey)}`;
+      const breakdown = {};
+      ordersCache.forEach(o => {
+        if (o.status !== 'Completed') return;
         const dt = new Date(o.createdAt);
-        const yyyy = dt.getFullYear();
-        const mm = String(dt.getMonth() + 1).padStart(2, '0');
-        const dd = String(dt.getDate()).padStart(2, '0');
-        const key = periodType === 'daily' ? `${yyyy}-${mm}-${dd}` : `${yyyy}-${mm}`;
-        return key === periodKey;
+        const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}${periodType === 'daily' ? `-${String(dt.getDate()).padStart(2, '0')}` : ''}`;
+        if (key === periodKey) {
+          o.items.forEach(item => {
+            const entry = (breakdown[item.name] ||= { qty: 0, revenue: 0 });
+            entry.qty += item.qty;
+            entry.revenue += item.subtotal;
+          });
+        }
       });
 
-      const cornBreakdown = {};
-      matchingCompletedOrders.forEach(o => {
-        o.items.forEach(item => {
-          if (!cornBreakdown[item.name]) cornBreakdown[item.name] = { qty: 0, revenue: 0 };
-          cornBreakdown[item.name].qty += item.qty;
-          cornBreakdown[item.name].revenue += item.subtotal;
-        });
-      });
-
-      const breakdownHtml = Object.keys(cornBreakdown).length === 0
+      const breakdownHtml = !Object.keys(breakdown).length
         ? `<p class="text-slate-400 italic">No completed sales recorded in this period.</p>`
-        : Object.entries(cornBreakdown).map(([name, val]) => `
-            <div class="flex justify-between py-1 border-b border-slate-100">
-              <span class="font-semibold text-slate-700">${name} (${val.qty} kg)</span>
-              <span class="font-bold text-slate-900">₱${val.revenue.toFixed(2)}</span>
-            </div>
-          `).join('');
+        : Object.entries(breakdown).map(([name, val]) => `
+          <div class="flex justify-between py-1 border-b border-slate-100">
+            <span class="font-semibold text-slate-700">${name} (${val.qty} kg)</span>
+            <span class="font-bold text-slate-900">₱${val.revenue.toFixed(2)}</span>
+          </div>
+        `).join('');
 
       document.getElementById('sales-report-modal-content').innerHTML = `
         <div class="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border">
@@ -506,22 +496,17 @@
           <div><span class="text-slate-500">Cancelled:</span> <b class="text-red-600">${report.cancelledOrders}</b></div>
           <div><span class="text-slate-500">Volume Sold:</span> <b>${report.totalKgSold} kg</b></div>
         </div>
-        <div>
-          <p class="font-bold text-slate-700 mb-1">Sales by Corn Variety</p>
-          ${breakdownHtml}
-        </div>
+        <div><p class="font-bold text-slate-700 mb-1">Sales by Corn Variety</p>${breakdownHtml}</div>
         <div class="flex justify-between items-center pt-2 border-t text-sm font-bold">
           <span>Total Period Revenue:</span>
           <span class="text-emerald-600 text-base">₱${Number(report.totalRevenue).toFixed(2)}</span>
         </div>
       `;
-
       document.getElementById('sales-report-modal').classList.remove('hidden');
     }
 
     async function regenerateSalesReports() {
-      const res = await fetch('/api/reports/sales');
-      salesReportsCache = await res.json();
+      salesReportsCache = await CountingCornApp.api('/api/reports/sales');
       renderSalesReportTable();
       CountingCornApp.showToast('Daily & monthly sales summaries synced to MongoDB!');
     }
@@ -529,103 +514,8 @@
     function viewAdminReceipt(orderId) {
       const o = ordersCache.find(ord => ord._id === orderId);
       if (!o) return;
-      document.getElementById('admin-receipt-content').innerHTML = `
-        <p><b>Receipt #:</b> ${o.receiptNumber}</p>
-        <p><b>Order ID:</b> ${o.orderId}</p>
-        <p><b>Assigned Driver:</b> ${o.driverName || 'Unassigned'}</p>
-        <p><b>Customer:</b> ${o.customerName}</p>
-        <p><b>Contact #:</b> ${o.contactNumber || 'N/A'}</p>
-        <p><b>Address:</b> ${o.address}</p>
-        <p><b>Date:</b> ${new Date(o.createdAt).toLocaleString()}</p>
-        <p><b>Status:</b> ${o.status} (${o.paymentStatus})</p>
-        ${o.status === 'Cancelled' && o.cancelReason ? `<p class="text-red-600"><b>Cancel Reason:</b> ${o.cancelReason}</p>` : ''}
-        <hr class="my-2">
-        ${o.items.map(i => `<div class="flex justify-between"><span>${i.name} (${i.qty}kg @ ₱${i.price})</span><span>₱${i.subtotal.toFixed(2)}</span></div>`).join('')}
-        <hr class="my-2">
-        <div class="flex justify-between font-bold text-sm"><span>TOTAL:</span><span>₱${o.totalAmount.toFixed(2)}</span></div>
-      `;
+      document.getElementById('admin-receipt-content').innerHTML = CountingCornApp.renderReceiptHTML(o, { showDriver: true });
       document.getElementById('admin-receipt-modal').classList.remove('hidden');
-    }
-
-    async function addCornType(e) {
-      e.preventDefault();
-      await fetch('/api/corn-types', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: document.getElementById('new-corn-name').value,
-          currentPrice: document.getElementById('new-corn-price').value
-        })
-      });
-      e.target.reset();
-      refreshDashboard();
-      CountingCornApp.showToast('New corn variety added!');
-    }
-
-    async function updateCornPrice(id) {
-      const newPrice = document.getElementById(`price-input-${id}`).value;
-      if (!newPrice) return;
-      await fetch(`/api/corn-types/${id}/price`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ newPrice })
-      });
-      refreshDashboard();
-      CountingCornApp.showToast('Price updated & history logged!');
-    }
-
-    async function createHarvestBatch(e) {
-      e.preventDefault();
-      await fetch('/api/batches', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cornTypeId: document.getElementById('batch-corn-select').value,
-          initialQty: document.getElementById('batch-qty').value
-        })
-      });
-      e.target.reset();
-      refreshDashboard();
-      CountingCornApp.showToast('Harvest batch recorded!');
-    }
-
-    async function addNewReason() {
-      const reason = prompt('Enter new spoilage reason:');
-      if (!reason) return;
-      await fetch('/api/spoilage-reasons', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason })
-      });
-      refreshDashboard();
-      CountingCornApp.showToast('New spoilage reason added!');
-    }
-
-    async function logBatchSpoilage(e) {
-      e.preventDefault();
-      const res = await fetch('/api/spoilage', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          batchId: document.getElementById('spoilage-batch-select').value,
-          qty: document.getElementById('spoilage-qty').value,
-          reason: document.getElementById('spoilage-reason-select').value
-        })
-      });
-      if (!res.ok) return alert('Spoilage exceeds sellable stock in this batch!');
-      e.target.reset();
-      refreshDashboard();
-      CountingCornApp.showToast('Batch spoilage recorded!');
-    }
-
-    async function changeOrderStatus(id, status) {
-      await fetch(`/api/orders/${id}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, actorRole: user.role })
-      });
-      refreshDashboard();
-      CountingCornApp.showToast(`Order marked as ${status}. Driver & sales reports updated!`);
     }
   </script>
 </body>
