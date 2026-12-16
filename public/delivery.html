@@ -67,9 +67,7 @@
     </div>
   </div>
 
-  <div id="toast" class="hidden fixed bottom-5 right-5 z-[1200] bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl">
-    <span id="toast-msg">Notification</span>
-  </div>
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-[1200] bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl"><span id="toast-msg">Notification</span></div>
 
   <script src="app.js"></script>
   <script>
@@ -83,42 +81,20 @@
       document.getElementById('dispatch-subtitle').innerText = 'Admin Dispatch Monitor (Only delivery Staff can claim orders)';
     }
 
-    let driverMap, dropoffMarker;
-    let ordersList = [];
-    let currentFilter = 'all';
+    let driverMap, dropoffMarker, ordersList = [], currentFilter = 'all';
 
     document.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();
-      const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap'
-      });
-      const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-        maxZoom: 19,
-        attribution: '&copy; Esri'
-      });
-
-      driverMap = L.map('driver-map', {
-        center: [8.4772, 124.6459],
-        zoom: 13,
-        layers: [streetLayer]
-      });
-      L.control.layers({ 'Street': streetLayer, 'Satellite': satelliteLayer }).addTo(driverMap);
+      driverMap = CountingCornApp.initDualLayerMap('driver-map');
       dropoffMarker = L.marker([8.4772, 124.6459]).addTo(driverMap);
       loadDeliveries();
     });
 
     function setDeliveryFilter(filter) {
       currentFilter = filter;
-      const allBtn = document.getElementById('filter-all-btn');
-      const mineBtn = document.getElementById('filter-mine-btn');
-      if (filter === 'all') {
-        allBtn.className = 'px-2.5 py-1 rounded-lg bg-amber-600 text-white';
-        mineBtn.className = 'px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600';
-      } else {
-        mineBtn.className = 'px-2.5 py-1 rounded-lg bg-amber-600 text-white';
-        allBtn.className = 'px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600';
-      }
+      const isAll = filter === 'all';
+      document.getElementById('filter-all-btn').className = `px-2.5 py-1 rounded-lg ${isAll ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-600'}`;
+      document.getElementById('filter-mine-btn').className = `px-2.5 py-1 rounded-lg ${!isAll ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-600'}`;
       renderDeliveries();
     }
 
@@ -130,87 +106,67 @@
 
     function renderDeliveries() {
       const displayed = currentFilter === 'mine' && !isAdminUser
-        ? ordersList.filter(o => o.driverId && String(o.driverId) === String(user.id))
+        ? ordersList.filter(o => String(o.driverId) === String(user.id))
         : ordersList;
 
       document.getElementById('delivery-orders-list').innerHTML = displayed.length === 0
         ? `<p class="text-xs text-slate-400 text-center py-6">${currentFilter === 'mine' ? 'You have not claimed any orders yet.' : 'No confirmed orders awaiting delivery.'}</p>`
         : displayed.map(o => {
           const isUnclaimed = !o.driverId;
-          const isMine = !isAdminUser && o.driverId && String(o.driverId) === String(user.id);
+          const isMine = !isAdminUser && String(o.driverId) === String(user.id);
           const isTakenByOther = o.driverId && !isMine;
+          const cardBorder = isMine ? 'border-emerald-400 bg-emerald-50/30' : isTakenByOther ? 'border-slate-200 bg-slate-50/70 opacity-85' : 'hover:border-amber-500';
+          const statusBadge = isUnclaimed
+            ? `<span class="inline-block text-[11px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-md">Available to Claim</span>`
+            : isMine
+              ? `<span class="inline-block text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md">Claimed by You (${user.name})</span>`
+              : `<span class="inline-block text-[11px] font-bold text-slate-600 bg-slate-200 px-2 py-0.5 rounded-md">Taken by ${o.driverName}</span>`;
 
           return `
-            <div onclick="focusOrderOnMap('${o._id}')" class="p-3.5 border rounded-xl ${isMine ? 'border-emerald-400 bg-emerald-50/30' : isTakenByOther ? 'border-slate-200 bg-slate-50/70 opacity-85' : 'hover:border-amber-500'} cursor-pointer transition space-y-2">
+            <div onclick="focusOrderOnMap('${o._id}')" class="p-3.5 border rounded-xl ${cardBorder} cursor-pointer transition space-y-2">
               <div class="flex justify-between items-center gap-1">
                 <span class="font-bold text-sm">${o.orderId} — ${o.customerName}</span>
                 <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full ${CountingCornApp.getBadgeClass(o.status)}">${o.status}</span>
               </div>
-
-              <div>
-                ${isUnclaimed ? `<span class="inline-block text-[11px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-md">Available to Claim</span>` : ''}
-                ${isMine ? `<span class="inline-block text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md">Claimed by You (${user.name})</span>` : ''}
-                ${isTakenByOther ? `<span class="inline-block text-[11px] font-bold text-slate-600 bg-slate-200 px-2 py-0.5 rounded-md">Taken by ${o.driverName}</span>` : ''}
-              </div>
-
+              <div>${statusBadge}</div>
               <div class="flex items-center justify-between text-xs bg-white px-2.5 py-1.5 rounded-lg border">
                 <span class="text-slate-600 font-medium">📞 ${o.contactNumber || 'No contact #'}</span>
                 ${o.contactNumber && !isTakenByOther ? `<a href="tel:${o.contactNumber}" onclick="event.stopPropagation()" class="text-emerald-700 font-bold hover:underline">Call Customer</a>` : ''}
               </div>
-
               <p class="text-xs text-slate-500">${o.address}</p>
               <p class="text-xs font-semibold text-slate-700">${o.items.map(i => `${i.name} (${i.qty}kg)`).join(', ')} • ₱${o.totalAmount.toFixed(2)}</p>
-
               <div class="flex flex-wrap gap-1.5 pt-1" onclick="event.stopPropagation()">
                 <button onclick="viewDriverReceipt('${o._id}')" class="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-800 px-2.5 py-1 rounded-lg font-semibold">Receipt</button>
-
-                ${!isAdminUser && isUnclaimed && o.status === 'Processing' ? `
-                  <button onclick="claimOrder('${o._id}')" class="text-[11px] bg-amber-600 hover:bg-amber-700 text-white px-3 py-1 rounded-lg font-bold shadow-sm">Take Order</button>
-                ` : ''}
-
-                ${isMine && o.status === 'Processing' ? `
-                  <button onclick="updateDeliveryStatus('${o._id}', 'In Transit')" class="text-[11px] bg-amber-100 hover:bg-amber-200 text-amber-800 px-2.5 py-1 rounded-lg font-semibold">Out for Delivery</button>
-                ` : ''}
-
-                ${isMine && o.status !== 'Completed' ? `
-                  <button onclick="updateDeliveryStatus('${o._id}', 'Completed')" class="text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg font-semibold">Mark Delivered</button>
-                ` : ''}
+                ${!isAdminUser && isUnclaimed && o.status === 'Processing' ? `<button onclick="claimOrder('${o._id}')" class="text-[11px] bg-amber-600 hover:bg-amber-700 text-white px-3 py-1 rounded-lg font-bold shadow-sm">Take Order</button>` : ''}
+                ${isMine && o.status === 'Processing' ? `<button onclick="updateDeliveryStatus('${o._id}', 'In Transit')" class="text-[11px] bg-amber-100 hover:bg-amber-200 text-amber-800 px-2.5 py-1 rounded-lg font-semibold">Out for Delivery</button>` : ''}
+                ${isMine && o.status !== 'Completed' ? `<button onclick="updateDeliveryStatus('${o._id}', 'Completed')" class="text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg font-semibold">Mark Delivered</button>` : ''}
               </div>
             </div>
           `;
         }).join('');
 
-      if (displayed.length > 0) focusOrderOnMap(displayed[0]._id);
+      if (displayed.length) focusOrderOnMap(displayed[0]._id);
     }
 
     async function claimOrder(id) {
-      if (isAdminUser) {
-        alert('Admin accounts cannot claim orders for delivery.');
-        return;
-      }
-
-      const res = await fetch(`/api/orders/${id}/claim`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ driverId: user.id, driverName: user.name })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.error || 'Could not claim order');
+      if (isAdminUser) return alert('Admin accounts cannot claim orders for delivery.');
+      try {
+        const data = await CountingCornApp.api(`/api/orders/${id}/claim`, {
+          method: 'PUT',
+          body: { driverId: user.id, driverName: user.name }
+        });
         await loadDeliveries();
-        return;
+        CountingCornApp.showToast(`You claimed ${data.orderId}! Other drivers can no longer take it.`);
+      } catch (err) {
+        alert(err.message);
+        await loadDeliveries();
       }
-
-      await loadDeliveries();
-      CountingCornApp.showToast(`You claimed ${data.orderId}! Other drivers can no longer take it.`);
     }
 
     function focusOrderOnMap(id) {
       const order = ordersList.find(o => o._id === id);
       if (!order) return;
-      const lat = order.lat || 8.4772;
-      const lng = order.lng || 124.6459;
+      const [lat, lng] = [order.lat || 8.4772, order.lng || 124.6459];
       driverMap.setView([lat, lng], 15);
       dropoffMarker.setLatLng([lat, lng]).bindPopup(`<b>${order.orderId}</b><br>${order.customerName} (${order.contactNumber || 'N/A'})<br>${order.address}`).openPopup();
       document.getElementById('selected-order-label').innerText = `Pinned: ${order.orderId} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
@@ -219,39 +175,22 @@
     function viewDriverReceipt(orderId) {
       const o = ordersList.find(ord => ord._id === orderId);
       if (!o) return;
-      document.getElementById('driver-receipt-content').innerHTML = `
-        <p><b>Receipt #:</b> ${o.receiptNumber}</p>
-        <p><b>Order ID:</b> ${o.orderId}</p>
-        <p><b>Assigned Driver:</b> ${o.driverName || 'Unassigned'}</p>
-        <p><b>Customer:</b> ${o.customerName}</p>
-        <p><b>Contact #:</b> ${o.contactNumber || 'N/A'}</p>
-        <p><b>Address:</b> ${o.address}</p>
-        <p><b>Date:</b> ${new Date(o.createdAt).toLocaleString()}</p>
-        <p><b>Status:</b> ${o.status} (${o.paymentStatus})</p>
-        <hr class="my-2">
-        ${o.items.map(i => `<div class="flex justify-between"><span>${i.name} (${i.qty}kg @ ₱${i.price})</span><span>₱${i.subtotal.toFixed(2)}</span></div>`).join('')}
-        <hr class="my-2">
-        <div class="flex justify-between font-bold text-sm"><span>TOTAL TO COLLECT:</span><span>₱${o.totalAmount.toFixed(2)}</span></div>
-      `;
+      document.getElementById('driver-receipt-content').innerHTML = CountingCornApp.renderReceiptHTML(o, { showDriver: true, totalLabel: 'TOTAL TO COLLECT' });
       document.getElementById('driver-receipt-modal').classList.remove('hidden');
     }
 
     async function updateDeliveryStatus(id, status) {
-      const res = await fetch(`/api/orders/${id}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, driverId: user.id, actorRole: user.actualRole || user.role })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.error || 'Could not update delivery status');
+      try {
+        await CountingCornApp.api(`/api/orders/${id}/status`, {
+          method: 'PUT',
+          body: { status, driverId: user.id, actorRole: user.actualRole || user.role }
+        });
         await loadDeliveries();
-        return;
+        CountingCornApp.showToast(`Order updated to ${status}`);
+      } catch (err) {
+        alert(err.message);
+        await loadDeliveries();
       }
-
-      await loadDeliveries();
-      CountingCornApp.showToast(`Order updated to ${status}`);
     }
   </script>
 </body>
