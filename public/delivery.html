@@ -31,7 +31,7 @@
   <main class="max-w-7xl mx-auto px-4 py-6 flex-grow w-full space-y-6">
     <div>
       <h2 class="text-2xl font-bold text-slate-900">Delivery Dispatch & Route Map</h2>
-      <p class="text-xs text-slate-500 mt-1">Claim an Admin-confirmed order to lock it for your delivery route</p>
+      <p id="dispatch-subtitle" class="text-xs text-slate-500 mt-1">Claim an Admin-confirmed order to lock it for your delivery route</p>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -46,7 +46,7 @@
       <div class="bg-white rounded-2xl border p-5 shadow-sm space-y-4">
         <div class="flex items-center justify-between border-b pb-2">
           <h3 class="font-bold text-base">Confirmed Deliveries</h3>
-          <div class="flex gap-1 text-[11px] font-bold">
+          <div id="delivery-filter-controls" class="flex gap-1 text-[11px] font-bold">
             <button id="filter-all-btn" onclick="setDeliveryFilter('all')" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white">All</button>
             <button id="filter-mine-btn" onclick="setDeliveryFilter('mine')" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600">My Orders</button>
           </div>
@@ -74,9 +74,13 @@
   <script src="app.js"></script>
   <script>
     const user = CountingCornApp.requireAuth(['Staff', 'Admin']);
-    document.getElementById('user-role-badge').innerText = `Logged in as: ${user.name} (${user.role})`;
-    if (user.actualRole === 'Admin') {
+    const isAdminUser = user.actualRole === 'Admin' || user.role === 'Admin';
+    document.getElementById('user-role-badge').innerText = `Logged in as: ${user.name} (${user.actualRole || user.role})`;
+
+    if (isAdminUser) {
       document.getElementById('admin-link-btn').classList.remove('hidden');
+      document.getElementById('delivery-filter-controls').classList.add('hidden');
+      document.getElementById('dispatch-subtitle').innerText = 'Admin Dispatch Monitor (Only delivery Staff can claim orders)';
     }
 
     let driverMap, dropoffMarker;
@@ -125,7 +129,7 @@
     }
 
     function renderDeliveries() {
-      const displayed = currentFilter === 'mine'
+      const displayed = currentFilter === 'mine' && !isAdminUser
         ? ordersList.filter(o => o.driverId && String(o.driverId) === String(user.id))
         : ordersList;
 
@@ -133,7 +137,7 @@
         ? `<p class="text-xs text-slate-400 text-center py-6">${currentFilter === 'mine' ? 'You have not claimed any orders yet.' : 'No confirmed orders awaiting delivery.'}</p>`
         : displayed.map(o => {
           const isUnclaimed = !o.driverId;
-          const isMine = o.driverId && String(o.driverId) === String(user.id);
+          const isMine = !isAdminUser && o.driverId && String(o.driverId) === String(user.id);
           const isTakenByOther = o.driverId && !isMine;
 
           return `
@@ -160,7 +164,7 @@
               <div class="flex flex-wrap gap-1.5 pt-1" onclick="event.stopPropagation()">
                 <button onclick="viewDriverReceipt('${o._id}')" class="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-800 px-2.5 py-1 rounded-lg font-semibold">Receipt</button>
 
-                ${isUnclaimed && o.status === 'Processing' ? `
+                ${!isAdminUser && isUnclaimed && o.status === 'Processing' ? `
                   <button onclick="claimOrder('${o._id}')" class="text-[11px] bg-amber-600 hover:bg-amber-700 text-white px-3 py-1 rounded-lg font-bold shadow-sm">Take Order</button>
                 ` : ''}
 
@@ -180,6 +184,11 @@
     }
 
     async function claimOrder(id) {
+      if (isAdminUser) {
+        alert('Admin accounts cannot claim orders for delivery.');
+        return;
+      }
+
       const res = await fetch(`/api/orders/${id}/claim`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -231,7 +240,7 @@
       const res = await fetch(`/api/orders/${id}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, driverId: user.id, actorRole: user.role })
+        body: JSON.stringify({ status, driverId: user.id, actorRole: user.actualRole || user.role })
       });
 
       const data = await res.json();
